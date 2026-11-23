@@ -5494,6 +5494,31 @@ export async function uploadTravellerBookingKycDocument(
   }
 }
 
+export async function removeTravellerBookingKycDocument(request: Request, response: Response): Promise<void> {
+  try {
+    const booking = await getAuthenticatedTravellerBookingById(request);
+    if (booking.paymentStatus !== "paid" || !((booking.amountPaid || 0) > 0) || ["cancelled", "expired"].includes(booking.bookingStatus || "")) {
+      throw new HttpError(404, "Booking not found");
+    }
+    const traveller = booking.travellers.find((item) => item.id === request.params.travellerId);
+    const document = traveller?.kycDocuments?.find((item) => item.id === request.params.documentId);
+    if (!traveller || !document) throw new HttpError(404, "Document not found for this traveller");
+
+    traveller.kycDocuments = (traveller.kycDocuments || []).filter((item) => item.id !== document.id);
+    booking.markModified("travellers");
+    await booking.save();
+    setPrivateBookingHeaders(response);
+    response.status(200).json({
+      success: true,
+      message: "KYC document removed successfully",
+      data: { booking: formatBooking(booking) },
+    });
+  } catch (error) {
+    if (isCastError(error)) throw new HttpError(400, "Invalid booking ID");
+    throw error;
+  }
+}
+
 export async function uploadAdminBookingKycDocument(
   request: Request,
   response: Response

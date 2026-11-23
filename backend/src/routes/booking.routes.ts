@@ -43,6 +43,7 @@ import {
   updateBookingTravelDetails,
   uploadAdminBookingKycDocument,
   uploadTravellerBookingKycDocument,
+  removeTravellerBookingKycDocument,
   verifyBookingBalancePayment,
   verifyBookingPayment,
   verifyRazorpayWebhook,
@@ -65,6 +66,7 @@ publicBookingRoutes.post("/payment/webhook", verifyRazorpayWebhook);
 publicBookingRoutes.get("/payment/orders/:orderId/status", getBookingPaymentOrderStatus);
 publicBookingRoutes.get("/me", listTravellerBookings);
 publicBookingRoutes.get("/:id/receipts", listTravellerPaymentReceipts);
+publicBookingRoutes.delete("/:id/kyc/:travellerId/:documentId", removeTravellerBookingKycDocument);
 publicBookingRoutes.get("/:id/cancel-request", getCancellationRequestPreview);
 publicBookingRoutes.post("/:id/cancel-request", requestBookingCancellation);
 publicBookingRoutes.post(
