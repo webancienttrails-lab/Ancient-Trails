@@ -190,6 +190,17 @@ export async function uploadTravellerBookingKycDocument(payload: {
   );
 }
 
+export function removeTravellerBookingKycDocument(payload: {
+  bookingId: string;
+  travellerId: string;
+  documentId: string;
+}) {
+  return apiRequest<{ booking: BookingConfirmation }>(
+    `/api/bookings/${encodeURIComponent(payload.bookingId)}/kyc/${encodeURIComponent(payload.travellerId)}/${encodeURIComponent(payload.documentId)}`,
+    { method: "DELETE", headers: getTravellerHeaders() }
+  );
+}
+
 export function getUserBookingTripStatus(
   item: UserBooking,
   now = new Date()

@@ -1,4 +1,5 @@
 "use client";
+import styles from "./user-booking-detail-page.module.css";
 import { BookingCancellationRequestControl } from "@/components/booking-cancellation-request";
 import { PaymentRetryNotice } from "@/components/payment-retry-notice";
 import { paymentFailureMessage } from "@/lib/payment-failure";
@@ -2473,7 +2474,7 @@ export function UserBookingDetailPage({ bookingId }: UserBookingDetailPageProps)
   }
 
   return (
-    <div>
+    <div className={styles.page}>
       <PaymentRetryNotice message={paymentRetryMessage} busy={checkoutStatus !== "idle"} onRetry={() => void handlePayBalance()} onDismiss={() => setPaymentRetryMessage(null)} />
       <div className="mb-4">
         <p className="font-sans text-[12px] font-bold uppercase tracking-normal text-button-outline">

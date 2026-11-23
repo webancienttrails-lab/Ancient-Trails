@@ -61,6 +61,7 @@ import {
   getBookingKycDocumentUrl,
   getUserBookingReference,
   listTravellerBookings,
+  removeTravellerBookingKycDocument,
   uploadTravellerBookingKycDocument,
   type UserBooking,
 } from "@/lib/user-bookings";
@@ -71,6 +72,7 @@ type NationalitySelection = "" | "Indian" | "Other";
 type KycDocumentType = BookingKycDocument["documentType"];
 
 type AccountKycTraveller = {
+  isNri?: boolean;
   firstName?: string;
   id: string;
   kycDocuments?: BookingKycDocument[];
@@ -85,14 +87,20 @@ const domesticKycDocumentOptions: Array<{
 }> = [
   { label: "Driving License", value: "driving_license" },
   { label: "Voter ID", value: "voter_id" },
+  { label: "PAN Card", value: "pan_card" },
 ];
 
 const internationalKycDocumentOptions: Array<{
   label: string;
   value: KycDocumentType;
 }> = [
-  { label: "Passport", value: "passport" },
   { label: "PAN Card", value: "pan_card" },
+];
+
+const nriKycDocumentOptions: Array<{ label: string; value: KycDocumentType }> = [
+  { label: "PAN Card (required)", value: "pan_card" },
+  { label: "Visa (required)", value: "visa" },
+  { label: "OCI Document (optional)", value: "oci" },
 ];
 
 type ProfileFormState = {
@@ -147,6 +155,7 @@ function getGuestName(guest?: {
 function getBookingTravellers(booking: UserBooking): AccountKycTraveller[] {
   return booking.booking.travellers.length > 0
     ? booking.booking.travellers.map((traveller) => ({
+        isNri: traveller.isNri,
         firstName: traveller.firstName,
         id: traveller.id,
         kycDocuments: traveller.kycDocuments || [],
@@ -168,10 +177,12 @@ function getBookingTravellers(booking: UserBooking): AccountKycTraveller[] {
 }
 
 function isInternationalBooking(booking: UserBooking) {
+  const tourType = booking.tour?.tourType?.trim().toLowerCase();
+  if (tourType === "international") return true;
+  if (tourType === "domestic") return false;
   const countryRegion = booking.destination?.countryRegion.trim().toLowerCase() || "";
-  const leadCountryCode = booking.booking.guestDetails[0]?.countryCode || "";
 
-  return Boolean(countryRegion && countryRegion !== "india") || leadCountryCode !== "+91";
+  return Boolean(countryRegion && countryRegion !== "india");
 }
 
 function getProfileGender(gender?: string): ProfileGender {
@@ -373,11 +384,13 @@ function BookingKycTravellerCard({
   documentOptions,
   isUploading,
   onUpload,
+  onRemove,
   traveller,
   travellerIndex,
 }: {
   documentOptions: Array<{ label: string; value: KycDocumentType }>;
   isUploading: boolean;
+  onRemove: (payload: { travellerId: string; documentId: string }) => Promise<void>;
   onUpload: (payload: {
     documentType: KycDocumentType;
     file: File;
@@ -389,6 +402,9 @@ function BookingKycTravellerCard({
   const [documentType, setDocumentType] = useState<KycDocumentType>(
     documentOptions[0]?.value || "driving_license"
   );
+  const selectedDocumentType = documentOptions.some((option) => option.value === documentType)
+    ? documentType
+    : documentOptions[0]?.value || "driving_license";
   const [feedback, setFeedback] = useState("");
   const [selectedFileName, setSelectedFileName] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -427,7 +443,7 @@ function BookingKycTravellerCard({
     try {
       setFeedback("");
       await onUpload({
-        documentType,
+        documentType: selectedDocumentType,
         file,
         travellerId: traveller.id,
       });
@@ -458,8 +474,8 @@ function BookingKycTravellerCard({
       <div className="mt-3 grid min-w-0 grid-cols-1 gap-2">
         {documents.length > 0 ? (
           documents.map((document) => (
+            <div key={document.id} className="flex min-w-0 items-center gap-3">
             <a
-              key={document.id}
               href={getBookingKycDocumentUrl(document.fileUrl)}
               target="_blank"
               rel="noreferrer"
@@ -474,6 +490,25 @@ function BookingKycTravellerCard({
               </span>
               <ExternalLink className="size-3.5 shrink-0" strokeWidth={1.8} />
             </a>
+            <button
+              type="button"
+              disabled={isUploading}
+              aria-label={`Remove ${document.documentLabel} for ${travellerName}`}
+              onClick={async () => {
+                try {
+                  setFeedback("");
+                  await onRemove({ travellerId: traveller.id, documentId: document.id });
+                  setFeedback("Document removed. You can upload a new document.");
+                } catch (error) {
+                  setFeedback(getErrorMessage(error));
+                }
+              }}
+              className="flex shrink-0 items-center gap-1.5 font-sans text-[11px] font-bold text-button-outline disabled:opacity-50"
+            >
+              <Trash2 className="size-3.5" strokeWidth={1.8} />
+              Remove
+            </button>
+            </div>
           ))
         ) : (
           <p className="rounded-[6px] border border-dashed border-primary/20 bg-white px-3 py-2 font-sans text-[11px] font-semibold text-secondary/55">
@@ -484,7 +519,7 @@ function BookingKycTravellerCard({
 
       <form onSubmit={handleUpload} className="mt-3 grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-[180px_minmax(0,1fr)_auto]">
         <select
-          value={documentType}
+          value={selectedDocumentType}
           onChange={(event) => setDocumentType(event.target.value as KycDocumentType)}
           className="h-10 w-full min-w-0 max-w-full rounded-[6px] border border-border bg-white px-3 font-sans text-[12px] font-semibold text-secondary outline-none focus:border-primary focus:ring-3 focus:ring-primary/15"
         >
@@ -543,11 +578,13 @@ function BookingKycSection({
   isUploading,
   onSelectBooking,
   onUpload,
+  onRemove,
   selectedBooking,
 }: {
   bookings: UserBooking[];
   isLoading: boolean;
   isUploading: boolean;
+  onRemove: (payload: { travellerId: string; documentId: string }) => Promise<void>;
   onSelectBooking: (bookingId: string) => void;
   onUpload: (payload: {
     documentType: KycDocumentType;
@@ -617,10 +654,13 @@ function BookingKycSection({
           <div className="mt-5 grid min-w-0 grid-cols-1 gap-3">
             {travellers.map((traveller, index) => (
               <BookingKycTravellerCard
-                key={traveller.id || index}
-                documentOptions={documentOptions}
+                key={`${selectedBooking?.booking.id}:${traveller.id || index}`}
+                documentOptions={selectedBooking && isInternationalBooking(selectedBooking) && traveller.isNri
+                  ? nriKycDocumentOptions
+                  : documentOptions}
                 isUploading={isUploading}
                 onUpload={onUpload}
+                onRemove={onRemove}
                 traveller={traveller}
                 travellerIndex={index}
               />
@@ -911,6 +951,26 @@ export function AccountPageContent() {
       const message = getErrorMessage(error);
 
       toast.error("KYC upload failed", message);
+      throw error;
+    } finally {
+      setIsKycUploading(false);
+    }
+  };
+
+  const handleKycRemove = async (payload: { travellerId: string; documentId: string }) => {
+    if (!selectedKycBooking || isKycUploading) return;
+    setIsKycUploading(true);
+    try {
+      const response = await removeTravellerBookingKycDocument({
+        bookingId: selectedKycBooking.booking.id,
+        ...payload,
+      });
+      setKycBookings((current) => current.map((item) => item.booking.id === response.data.booking.id
+        ? { ...item, booking: response.data.booking }
+        : item));
+      toast.success("KYC document removed", "You can now upload a new document.");
+    } catch (error) {
+      toast.error("Unable to remove document", getErrorMessage(error));
       throw error;
     } finally {
       setIsKycUploading(false);
@@ -1422,7 +1482,7 @@ export function AccountPageContent() {
                   ) : null}
                 </div>
 
-                <aside className="rounded-[8px] border border-border bg-primary/5 p-5">
+                <aside className="order-first rounded-[8px] border border-border bg-primary/5 p-5 sm:order-none">
                   <p className="font-heading text-[16px] font-bold text-secondary">
                     Profile Photo
                   </p>
@@ -1500,6 +1560,7 @@ export function AccountPageContent() {
               isUploading={isKycUploading}
               onSelectBooking={setSelectedKycBookingId}
               onUpload={handleKycUpload}
+              onRemove={handleKycRemove}
               selectedBooking={selectedKycBooking}
             />
           </div>

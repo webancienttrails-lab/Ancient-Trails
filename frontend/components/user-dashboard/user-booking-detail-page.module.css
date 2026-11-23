@@ -1,0 +1,33 @@
+@media (width < 640px) {
+  .page {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Auto-sized grid tracks otherwise grow to the upload controls' intrinsic width. */
+  .page :global(.grid) {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page :global(.grid) > * {
+    min-width: 0;
+  }
+
+  .page input[type="file"],
+  .page select {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .page :global(.content-fit-button) {
+    white-space: normal;
+  }
+
+  .page :global([data-slot="button"].content-fit-button) {
+    height: auto;
+    min-height: 2.75rem;
+    padding-block: 0.5rem;
+  }
+}

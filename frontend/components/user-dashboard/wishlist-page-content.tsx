@@ -347,7 +347,7 @@ function WishlistCard({
           <span className="inline-flex h-6 items-center rounded-[4px] border border-primary/35 bg-[#fff2e9] px-3 font-sans text-[10px] font-bold uppercase text-brand-text">
             {tour.tourId}
           </span>
-          <span className="inline-flex h-6 items-center rounded-[4px] border border-accent/35 bg-accent/10 px-3 font-sans text-[10px] font-semibold text-accent">
+          <span className="inline-flex min-h-6 max-w-full items-center rounded-[4px] border border-accent/35 bg-accent/10 px-3 py-1 font-sans text-[10px] font-semibold text-accent sm:h-6 sm:max-w-none sm:py-0">
             {tour.categoryLabel}
           </span>
         </div>
