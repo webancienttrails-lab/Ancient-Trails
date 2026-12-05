@@ -116,7 +116,7 @@ test("phone controls use readable text, large touch targets and full-width booki
     await advanceBookingTo(evaluate,waitFor,1);
     const counts=await inspectControls("document.querySelector('.booking-mobile-form')");
     assert.deepEqual(counts.smallTargets,[],JSON.stringify(counts));
-    await advanceBookingTo(evaluate,waitFor,3);
+    await advanceBookingTo(evaluate,waitFor,2);
     const details=await inspectControls("document.querySelector('.booking-mobile-form')");
     assert.deepEqual(details.smallText,[],JSON.stringify(details));
     assert.deepEqual(details.smallTargets,[],JSON.stringify(details));

@@ -121,7 +121,7 @@ test("phone booking launcher stays visible, scrolls without losing its anchor an
     await waitFor("Boolean(document.querySelector('[data-mobile-booking-bar]')) && Math.abs(document.getElementById('departure-pricing').getBoundingClientRect().top-76)<5","booking stays at its viewport anchor after opening");
     assert.equal(await evaluate("Boolean(document.querySelector('[data-mobile-booking-launcher]'))"),false,"The Book Now launcher is replaced inside the booking flow");
     assert.equal(await evaluate("window.__bookingScrollCalls.filter(call=>call.behavior==='smooth').length"),1,"One smooth transition into booking");
-    await advanceBookingTo(evaluate,waitFor,3);
+    await advanceBookingTo(evaluate,waitFor,2);
     await fill("Lead Traveller address","Fixture street");
     await fill("Booking emergency contact name","Emergency Fixture");
     await fill("Booking emergency contact mobile number","8000000000");

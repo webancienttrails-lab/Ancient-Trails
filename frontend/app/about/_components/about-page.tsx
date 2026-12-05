@@ -20,6 +20,13 @@ import {
 import { Header } from "@/components/layout/header";
 import { Button, ButtonArrow } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
   getAboutMediaUrl,
   getAboutPageContent,
   type AboutPageContent as AboutPageContentType,
@@ -145,13 +152,6 @@ function getExpertRole(expert: PublicExpert | null, fallbackRole = "") {
 
 function getExpertBio(expert: PublicExpert | null, fallbackBio = "") {
   return expert?.fullBiography || fallbackBio;
-}
-
-function getProfileImage(
-  member: AboutTeamMember | null,
-  expert: PublicExpert | null
-) {
-  return expert?.image || member?.image || "";
 }
 
 function getProfileName(
@@ -591,8 +591,8 @@ function FounderSection({
 }) {
   const name = getProfileName(founder, expert);
   const role = getExpertRole(expert, founder?.role);
-  const bio = getExpertBio(expert, founder?.bio);
-  const image = getProfileImage(founder, expert);
+  const bio = "An eminent Indologist, Girinath worked in an imaginative field of Animation for 12 years after graduating in computers. However, much of his interest and passion remained with travelling. Travelling as a means to exploration his curiosity seeps into eating newer dishes and reading to the extent of his inquiry. After travelling extensively for over 10 years in the search of history and culture and studying the Indian culture alongside, he found and explored a number of off-beat heritage destinations. With Ancient Trails he dreams of bringing the lost heritage, art and culture of India to the centre stage. Reinstating the glory of the past to its rightful place. His dream always leads him on the quest of identifying and exploring heritage destinations lost in the shadow of well-known sites. As a well-read and informed traveller with a keen sense of attuning to his environment, Girinath seamlessly connects with the natives of a place and absorbs all of the intricacies of their culture. Girinath loves to lend an ear to anyone who has a fascinating tale to tell. After all, travelling itself is an unfolding of a unique tale every time, which makes him your ideal travel companion.";
+  const image = "/home assets/Girinath_bharade.webp";
   const tags = expert?.expertiseTags.slice(0, 4) || [];
   const displayName = getDisplayFounderName(name);
 
@@ -600,12 +600,12 @@ function FounderSection({
     <section className="bg-background px-5 py-8 max-sm:px-4 max-sm:py-4 sm:px-0 lg:py-9">
       <div className="home-wide-frame mx-auto w-full [@media(min-width:1300px)]:px-12">
         <div className="grid overflow-hidden rounded-[14px] border border-[#f1ddce] bg-white p-4 shadow-[0_16px_42px_rgba(50,36,22,0.06)] max-sm:p-2 lg:grid-cols-[0.39fr_0.61fr] lg:gap-5">
-          <div className="relative min-h-[320px] overflow-hidden rounded-[8px] bg-muted max-sm:min-h-[210px] sm:min-h-[420px] lg:min-h-[520px]">
+          <div className="relative min-h-[320px] overflow-hidden rounded-[8px] bg-muted max-sm:aspect-[3/4] max-sm:min-h-0 sm:min-h-[420px] lg:min-h-[520px]">
             {image ? (
               <div
                 role="img"
                 aria-label={name}
-                className="absolute inset-0 bg-cover bg-center"
+                className="absolute inset-0 bg-cover bg-center max-sm:bg-contain max-sm:bg-no-repeat"
                 style={getImageStyle(image)}
               />
             ) : (
@@ -627,23 +627,19 @@ function FounderSection({
               <p className="font-sans text-eyebrow font-medium uppercase tracking-normal text-button-outline">
                 Meet Our Founder
               </p>
-              <h2 className="mt-2 font-heading text-title font-bold leading-none tracking-normal text-secondary">
+              <h2 className="mt-2 font-heading text-[clamp(18px,6vw,24px)] font-bold leading-none tracking-normal text-secondary max-sm:whitespace-nowrap sm:text-title">
                 {displayName}
               </h2>
               <p className="mt-2 font-sans text-description font-semibold leading-tight text-brand-text max-sm:mt-1">
                 {role}
               </p>
 
-              <p className="mt-5 max-w-[640px] font-sans text-description leading-[1.45] text-secondary max-sm:mt-3 max-sm:line-clamp-5 max-sm:leading-[1.38]">
+              <p className="mt-5 line-clamp-5 max-w-[640px] font-sans text-description leading-[1.45] text-secondary max-sm:mt-3 max-sm:line-clamp-3 max-sm:leading-[1.38]">
                 {bio}
-              </p>
-              <p className="mt-4 max-w-[640px] font-sans text-description leading-[1.45] text-secondary max-sm:mt-2 max-sm:line-clamp-2 max-sm:leading-[1.38]">
-                Ancient Trails is his dream to share India&apos;s living heritage
-                with the world in the most meaningful way possible.
               </p>
 
               {tags.length > 0 ? (
-                <div className="mt-5 flex max-w-[690px] flex-wrap gap-3 max-sm:mt-3 max-sm:gap-2">
+                <div className="mt-5 flex max-w-[690px] flex-wrap gap-3 max-sm:hidden">
                   {tags.map((tag) => (
                     <span
                       key={tag}
@@ -655,15 +651,40 @@ function FounderSection({
                 </div>
               ) : null}
 
-              <Button
-                nativeButton={false}
-                render={<Link href="/experts" />}
-                variant="outline"
-                className="mt-6 h-11 w-fit min-w-0 justify-between gap-8 px-7 font-normal max-sm:mt-4 max-sm:h-10 max-sm:gap-4 max-sm:px-5 lg:w-auto lg:min-w-[290px]"
-              >
-                Read His Story
-                <ButtonArrow className="group-hover/button:brightness-0 group-hover/button:invert" />
-              </Button>
+              <Dialog>
+                <DialogTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      className="mt-6 h-11 w-fit min-w-0 justify-between gap-8 px-7 font-normal max-sm:mt-4 max-sm:h-10 max-sm:gap-4 max-sm:px-5 lg:w-auto lg:min-w-[290px]"
+                    />
+                  }
+                >
+                  Read His Story
+                  <ButtonArrow className="group-hover/button:brightness-0 group-hover/button:invert" />
+                </DialogTrigger>
+                <DialogContent className="block max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[14px] bg-white p-0 max-sm:flex max-sm:flex-col max-sm:overflow-hidden sm:w-[min(800px,calc(100vw-2rem),calc(100dvh-2rem))] sm:max-w-none">
+                  <div className="px-6 py-8 max-sm:flex max-sm:min-h-0 max-sm:flex-col sm:p-8">
+                    <div className="max-sm:shrink-0">
+                      <p className="font-sans text-[12px] font-medium uppercase leading-[1.2] tracking-normal text-button-outline sm:text-[14px]">
+                        Meet Our Founder
+                      </p>
+                      <DialogTitle className="mt-2 pr-5 font-heading text-[22px] font-bold leading-tight text-secondary sm:text-[24px]">
+                        {displayName}
+                      </DialogTitle>
+                      <DialogDescription className="mt-2 font-sans text-description font-semibold text-brand-text">
+                        {role}
+                      </DialogDescription>
+                    </div>
+                    <p
+                      data-lenis-prevent
+                      className="mt-5 whitespace-pre-line font-sans text-description leading-[1.45] text-secondary max-sm:min-h-0 max-sm:overflow-y-auto max-sm:overscroll-contain"
+                    >
+                      {bio}
+                    </p>
+                  </div>
+                </DialogContent>
+              </Dialog>
             </div>
           </div>
         </div>

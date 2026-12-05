@@ -4,6 +4,8 @@ import type { TourPageData } from "@/lib/travel-page-data";
 import { getRequestedTourAlias } from "@/lib/routes";
 import { handleTabKeyDown } from "@/lib/tab-keyboard";
 import { formatTourTitle } from "@/lib/tour-title";
+import { getTravelRouteEmbedUrl } from "@/lib/travel-route-video";
+import { useLiveDepartures } from "@/lib/use-live-departures";
 
 import { PaymentRetryNotice } from "@/components/payment-retry-notice";
 import { paymentFailureMessage } from "@/lib/payment-failure";
@@ -190,6 +192,7 @@ const currencyFormatter = new Intl.NumberFormat("en-IN", {
 });
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
   day: "2-digit",
   month: "short",
   year: "numeric",
@@ -292,7 +295,7 @@ const tabs: Array<{
   },
   {
     value: "pricing",
-    label: "Departure & Pricing",
+    label: "Departures",
     icon: CalendarDays,
     sectionId: "departure-pricing",
   },
@@ -367,7 +370,9 @@ function formatDatePickerValue(value: string) {
     return "";
   }
 
-  return shortDateFormatter.format(date).replace(",", "");
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit", month: "short", year: "numeric",
+  }).format(date).replace(",", "");
 }
 
 function formatDatePickerStorageValue(date: Date) {
@@ -641,7 +646,8 @@ function isValidEmail(value: string) {
 }
 
 function isValidMobileNumber(value: string) {
-  return /^[0-9\s-]{5,20}$/.test(sanitizeMobileNumber(value));
+  const digits = sanitizeMobileNumber(value).replace(/\D/g, "");
+  return digits.length === 10 || (digits.length === 12 && digits.startsWith("91"));
 }
 
 function getLeadTravellerAuthMobileNumber(form: TravellerDetailForm) {
@@ -1334,11 +1340,12 @@ function findRequestedTour(tours: PublicTour[], requestedTourId: string) {
 export function SingleTourPage({ tourId, initialData }: { tourId: string; initialData: TourPageData }) {
   const toast = useToast();
   const router = useRouter();
+  const [liveDepartures] = useLiveDepartures(initialData.departures);
   const detail = useMemo(() => {
     const tour = findRequestedTour(initialData.tours, tourId);
     if (!tour) throw new Error('Tour data does not match this page.');
-    return enrichTourData(tour, initialData.departures, initialData.destinations, initialData.experts, initialData.itineraries);
-  }, [initialData, tourId]);
+    return enrichTourData(tour, liveDepartures, initialData.destinations, initialData.experts, initialData.itineraries);
+  }, [initialData, liveDepartures, tourId]);
   const [activeTab, setActiveTab] = useState<TourTab>("itinerary");
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const isLoading = false;
@@ -1613,7 +1620,8 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
     }
     flushSync(() => {
       setActiveTab("pricing");
-      if (window.matchMedia("(max-width: 1023px)").matches) setBookingStage(isLeadAuthenticated ? issue.stage ?? 3 : 0);
+      const targetStage = isLeadAuthenticated ? issue.stage ?? 2 : 0;
+      setBookingStage(targetStage === 3 ? 2 : targetStage);
     });
     const signInField = !isLeadAuthenticated && issue.id.startsWith("booking-adult-1-")
       ? issue.id.endsWith("-first-name") ? "first name" : issue.id.endsWith("-last-name") ? "last name" : issue.id.endsWith("-email") ? "email" : ""
@@ -1675,7 +1683,7 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
 
       root.classList.toggle(
         "tour-tabs-docked",
-        isDocked
+        isDocked && window.matchMedia("(min-width: 1024px)").matches
       );
     };
 
@@ -1872,7 +1880,7 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
   }
 
   function changeBookingStage(stage: BookingStage) {
-    setBookingStage(stage);
+    setBookingStage(stage === 3 ? 2 : stage);
     window.requestAnimationFrame(() => document.getElementById("departure-pricing")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
@@ -1895,13 +1903,13 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
       toast.warning("Choose your room", "Select an available accommodation option to continue.");
       return;
     }
-    if (bookingStage === 3 && !canBookSeat) {
+    if ((bookingStage === 2 || bookingStage === 3) && !canBookSeat) {
       toast.warning("Complete your details", bookingReminder);
       if (!isLeadAuthenticated) changeBookingStage(0);
       handleIncompleteBooking();
       return;
     }
-    if (bookingStage === 3) {
+    if (bookingStage === 2 || bookingStage === 3) {
       changeBookingStage(4);
       openBookingReview();
       return;
@@ -1946,7 +1954,7 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
       bookingScrollFrameRef.current = 0;
       // Keep the booking anchor in the same screen position as the phone view compacts.
       const previousTop = section.getBoundingClientRect().top;
-      flushSync(() => { setIsBookingFlowOpen(true); setActiveTab("pricing"); });
+      flushSync(() => { setBookingStage(0); setIsBookingFlowOpen(true); setActiveTab("pricing"); });
       document.getElementById("booking-heading")?.focus({ preventScroll: true });
       if (mobile) window.scrollBy({top: section.getBoundingClientRect().top - previousTop, behavior: "instant"});
     };
@@ -2071,7 +2079,7 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
   }
 
   return (
-    <BookingFlowProvider errors={visibleBookingIssues} validationAttempt={validationAttempt} onIssueFocus={focusBookingIssue} stage={bookingStage} onStageChange={changeBookingStage} onAuthReadyChange={setIsLeadAuthenticated} onExit={() => { setIsBookingFlowOpen(false); window.requestAnimationFrame(() => window.scrollTo({top: 0, behavior: "smooth"})); }}>
+    <BookingFlowProvider errors={visibleBookingIssues} validationAttempt={validationAttempt} onIssueFocus={focusBookingIssue} stage={bookingStage} onStageChange={changeBookingStage} onContinue={continueMobileBooking} onAuthReadyChange={setIsLeadAuthenticated} onExit={() => { setIsBookingFlowOpen(false); window.requestAnimationFrame(() => window.scrollTo({top: 0, behavior: "smooth"})); }}>
     <main id="main-content" tabIndex={-1} className="relative min-h-screen bg-background text-secondary">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         {["top-[2%]", "top-[19%]", "top-[36%]", "top-[53%]", "top-[70%]", "top-[87%]"].map((position, index) => (
@@ -2251,6 +2259,7 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
           />
           {taxSettingsError ? <p role="alert" className="text-sm text-destructive">{taxSettingsError}</p> : null}
           <div className={isBookingFlowOpen ? "max-lg:hidden" : undefined}><HelpCard contact={siteContact} /></div>
+          <TravelRouteCard tour={detail.tour} className={isBookingFlowOpen ? "max-lg:hidden" : undefined} />
         </aside>
         </div>
       </section>
@@ -2718,7 +2727,7 @@ function TourTabs({
       <div
         data-tour-tabs
         data-tour-tabs-shell
-        className={cn(isBookingFlowOpen && "max-lg:hidden", "tour-detail-tabs sticky top-[60px] z-[2147483646] min-h-12 overflow-hidden rounded-[8px] border border-border bg-card shadow-[0_6px_16px_rgba(67,43,27,0.08)] sm:top-0 sm:z-[2147483647] sm:shadow-none")}
+        className={cn(isBookingFlowOpen && "max-lg:hidden", "tour-detail-tabs sticky top-[76px] z-[2147483646] min-h-12 overflow-hidden rounded-[8px] border border-border bg-card shadow-[0_6px_16px_rgba(67,43,27,0.08)] sm:top-[88px] sm:z-[2147483647] sm:shadow-none lg:top-0")}
       >
         <nav
           aria-label="Tour sections"
@@ -3054,7 +3063,7 @@ function PaymentPolicyContent() {
             <p className="min-w-0">
               Payment can be done via cheque, Demand Draft, NEFT, RTGS, IMPS, Credit Card/ Debit Card or UPI gateway.
               <br />
-              Cheque/Demand Draft should be drawn in favor of {"\u201c"}<strong className="font-bold text-brand-text">ANCIENT TRAILS</strong>{"\u201d"}.
+              Cheque/Demand Draft should be drawn in favor of {"\u201c"}<strong className="font-bold text-brand-text">Ancient Trails LLP</strong>{"\u201d"}.
             </p>
           </div>
           <div className="flex items-start gap-3 border-t border-border/60 py-4 font-sans text-[13px] font-medium leading-[1.55] text-secondary/78 sm:gap-5 sm:text-[15px] sm:font-normal">
@@ -3087,7 +3096,7 @@ function CancellationPolicyContent() {
   ];
   const notes = [
     "For cancellation procedure, a traveler will need to give an application in writing along with an original receipt of booking.",
-    "Please note that if air ticket booking is done with NON-REFUNDABLE airfare then cancellation charges to be borne by the customer and the remaining amount will be refunded as per above cancellation policy.",
+    "Please note that if air ticket booking is done with NON-REFUNDABLE Flight / Train Charges then cancellation charges to be borne by the customer and the remaining amount will be refunded as per above cancellation policy.",
   ];
 
   return (
@@ -3256,10 +3265,10 @@ function InclusionsPanel({ tour }: { tour: PublicTour }) {
         ))}
       </div>
       <div id="tour-inclusions-panel" role="tabpanel" aria-labelledby="tour-inclusions-tab" tabIndex={0} hidden={activeTab !== "inclusions"}>
-        <ListBlock items={inclusions} />
+        <ListBlock items={inclusions} included />
       </div>
       <div id="tour-exclusions-panel" role="tabpanel" aria-labelledby="tour-exclusions-tab" tabIndex={0} hidden={activeTab !== "exclusions"}>
-        <ListBlock items={exclusions} />
+        <ListBlock items={exclusions} included={false} />
       </div>
     </div>
   );
@@ -3562,7 +3571,7 @@ function PricingPanel({
   travellerCounts: TravellerCounts;
 }) {
   const toast = useToast();
-  const { onAuthReadyChange, stage } = useBookingFlow();
+  const { onAuthReadyChange, onContinue, stage } = useBookingFlow();
   const fieldProps = useBookingFieldProps();
   const selectedDeparture = getSelectedDeparture(departures, selectedDepartureId);
   const pricedDeparture = selectedDeparture
@@ -3775,7 +3784,7 @@ function PricingPanel({
         },
       };
     });
-  }, []);
+  }, [setTravellerDetailForms]);
 
   useEffect(() => {
     const syncTravellerSession = () => {
@@ -4400,7 +4409,7 @@ function PricingPanel({
           ))}
         </fieldset>
       </BookingStep>
-      <BookingStep mobileStage={3} step="3" title="Your Details">
+      <BookingStep mobileStage={2} step="3" title="Your Details">
 
         <div className="mt-4 flex items-start gap-2 rounded-[6px] bg-muted px-3 py-2 font-sans text-[14px] font-medium leading-[1.5] text-secondary/72">
           <Info className="mt-0.5 size-3.5 shrink-0 text-accent" />
@@ -4653,6 +4662,7 @@ function PricingPanel({
                   >
                     <option value="India +91">+91</option>
                   </select>
+                  <div>
                   <input
                     aria-label={`${activeTravellerDetailTab.label} mobile number`}
                 {...fieldProps(bookingFieldId(activeTravellerDetailTab.id, "mobile number"))}
@@ -4672,6 +4682,8 @@ function PricingPanel({
                     placeholder={activeTravellerDetailTab.travellerType === "adult" ? "Mobile Number *" : "Mobile Number (optional)"}
                     type="tel"
                   />
+                  <MobileNumberHint value={activeTravellerDetails.mobileNumber} id={`${activeTravellerDetailTab.id}-mobile-hint`} />
+                  </div>
                 </>
               ) : null}
               <input
@@ -4757,12 +4769,13 @@ function PricingPanel({
               placeholder="Emergency Contact Name *"
               type="text"
             />
+            <div>
             <input
               aria-label="Booking emergency contact mobile number"
               {...fieldProps("booking-emergency-contact-mobile")}
               required
               autoComplete="section-emergency tel-national"
-              className="h-11 rounded-[6px] border border-border bg-background px-3 font-sans text-[14px] font-medium text-secondary outline-none transition-colors placeholder:text-secondary/40 focus:border-primary focus:ring-3 focus:ring-primary/15 disabled:cursor-not-allowed"
+              className="h-11 w-full rounded-[6px] border border-border bg-background px-3 font-sans text-[14px] font-medium text-secondary outline-none transition-colors placeholder:text-secondary/40 focus:border-primary focus:ring-3 focus:ring-primary/15 disabled:cursor-not-allowed"
               inputMode="numeric"
               maxLength={10}
               pattern="[0-9]{10}"
@@ -4776,6 +4789,8 @@ function PricingPanel({
               placeholder="Emergency Contact Number *"
               type="tel"
             />
+            <MobileNumberHint value={leadTravellerDetails.emergencyContactMobileNumber} id="emergency-mobile-hint" />
+            </div>
           </div>
           {bookingEmergencyContactWarning ? (
             <p className="flex items-start gap-2 rounded-[6px] border border-destructive/20 bg-destructive/5 px-3 py-2 font-sans text-[13px] font-semibold leading-[1.45] text-destructive">
@@ -4794,11 +4809,17 @@ function PricingPanel({
           Review Your Booking
         </Button>
       </BookingStep>
-      <div className="lg:hidden">
+      <div>
         <BookingStep mobileStage={4} step="4" title="Review and Pay">
           <p className="font-sans text-[14px] text-secondary/72">Check your trip, room and total below, then accept the terms to continue to payment.</p>
         </BookingStep>
       </div>
+
+      {stage === 0 || stage === 1 ? (
+        <Button data-booking-continue type="button" onClick={onContinue} disabled={stage === 0 && !isLeadTravellerAuthReady} className="hidden font-normal lg:inline-flex">
+          Continue
+        </Button>
+      ) : null}
 
 
       {isGroupEnquiryOpen ? (
@@ -4909,11 +4930,13 @@ function LeadTravellerVerificationPanel({
             onChange={(event) => onMobileNumberChange(event.target.value)}
             placeholder="Mobile Number *"
             type="tel"
+            inputMode="numeric"
           />
+          <MobileNumberHint value={mobileNumber} allowCountryCode id="lead-mobile-hint" />
           {isVerified ? (
             <span
               aria-label="Mobile number verified"
-              className="absolute right-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full bg-brand-button-dark text-white"
+              className="absolute right-2.5 top-[10px] grid size-6 place-items-center rounded-full bg-brand-button-dark text-white"
               title="Mobile number verified"
             >
               <Check className="size-3.5" strokeWidth={2.4} />
@@ -4929,7 +4952,7 @@ function LeadTravellerVerificationPanel({
               isVerified ||
               isCompletingProfile ||
               cooldownSeconds > 0 ||
-              !phoneNumber
+              !phoneNumber || !isValidMobileNumber(mobileNumber)
             }
             className="h-11 justify-center px-4 text-[11px] font-normal disabled:pointer-events-none disabled:opacity-55"
           >
@@ -4997,6 +5020,15 @@ function LeadTravellerVerificationPanel({
   );
 }
 
+function MobileNumberHint({ value, id, allowCountryCode = false }: { value: string; id: string; allowCountryCode?: boolean }) {
+  const digits = getMobileDigits(value);
+  const isValid = allowCountryCode ? isValidMobileNumber(value) : digits.length === 10;
+  if (!value.trim() || isValid) return null;
+  return <p id={id} role="status" className="mt-1 flex items-start gap-1 font-sans text-[12px] text-destructive">
+    <Info className="mt-0.5 size-3 shrink-0" />Enter a 10-digit mobile number.
+  </p>;
+}
+
 function BookingStep({
   actions,
   mobileStage,
@@ -5012,7 +5044,7 @@ function BookingStep({
 }) {
   const { stage } = useBookingFlow();
   return (
-    <section data-booking-stage={mobileStage} className={cn(mobileStage !== undefined && stage !== mobileStage && "max-lg:hidden", "rounded-[8px] border border-border bg-background p-4 text-[14px]", step === "1" && "max-lg:border-0 max-lg:p-0")}>
+    <section data-booking-stage={mobileStage} hidden={mobileStage !== undefined && stage !== mobileStage} className={cn("rounded-[8px] border border-border bg-background p-4 text-[14px]", step === "1" && "max-lg:border-0 max-lg:p-0")}>
       <div className="mb-3 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div className="flex min-w-0 items-center gap-2">
           <span className={cn("grid size-7 shrink-0 place-items-center rounded-[5px] bg-brand-button-dark font-sans text-[14px] font-bold leading-none text-white", step === "1" && "max-lg:hidden")}>
@@ -5195,7 +5227,7 @@ function BookingSummary({
         <SummaryLine label="Package Total (Excluding TCS)" value={formatCurrency(subtotal + gstAmount)} />
         <SummaryLine
           strong
-          label={isAirfareExcluded(tour) ? "Grand Total (Excluding Airfare)" : "Grand Total"}
+          label={isAirfareExcluded(tour) ? "Grand Total (Excluding Flight / Train Charges)" : "Grand Total"}
           value={formatCurrency(grandTotal)}
         />
         {!isFullPayment ? (
@@ -5569,15 +5601,16 @@ function InclusionStatusIcon({ included }: { included: boolean }) {
   );
 }
 
-function ListBlock({ items }: { items: string[] }) {
+function ListBlock({ items, included }: { items: string[]; included: boolean }) {
   return (
-    <ol className="mt-4 list-decimal space-y-2.5 pl-5 font-sans text-[14px] font-normal leading-[1.55] text-secondary">
+    <ul role="list" className="mt-4 space-y-2.5 font-sans text-[14px] font-normal leading-[1.55] text-secondary">
       {items.map((item) => (
-        <li key={item} className="break-words py-1.5 pl-1">
+        <li key={item} className="flex items-start gap-2.5 break-words py-1.5">
+          <InclusionStatusIcon included={included} />
           <span className="min-w-0 break-words">{item}</span>
         </li>
       ))}
-    </ol>
+    </ul>
   );
 }
 
@@ -5723,7 +5756,7 @@ function MobileBookingBar({
             {formatCurrency(total > 0 ? total : price)}
           </strong>
         </div>
-        <Button type="button" onClick={onContinue} disabled={hidden || isBusy || (bookingStage === 0 && !isAuthenticated)} className="h-11 shrink-0 rounded-full px-5 font-normal">
+        <Button data-booking-continue type="button" onClick={onContinue} disabled={hidden || isBusy || (bookingStage === 0 && !isAuthenticated)} className="h-11 shrink-0 rounded-full px-5 font-normal">
           {isBusy ? "Please wait..." : bookingStage === 4 ? "Pay Now" : "Continue"}
         </Button>
       </div>
@@ -5773,7 +5806,7 @@ function getTourExclusions(tour: PublicTour) {
   return tour.exclusions.length > 0
     ? tour.exclusions
     : [
-        "Airfare, visa and travel insurance",
+        "Flight / Train Charges, visa and travel insurance",
         "Personal expenses and optional activities",
         "Meals not mentioned in the itinerary",
         "Tips, porterage and camera charges",
@@ -6040,8 +6073,9 @@ function TourHighlightCard({
     : "Seats on Request";
   const seenDepartureDates = new Set<string>();
   const bookableDepartures = getBookableDepartures(departures);
-  const orderedDepartures = departure
-    ? [departure, ...bookableDepartures.filter((item) => getDepartureIdentifier(item) !== getDepartureIdentifier(departure))]
+  const verifiedDeparture = bookableDepartures.find(item => departure && getDepartureIdentifier(item) === getDepartureIdentifier(departure));
+  const orderedDepartures = verifiedDeparture
+    ? [verifiedDeparture, ...bookableDepartures.filter((item) => getDepartureIdentifier(item) !== getDepartureIdentifier(verifiedDeparture))]
     : bookableDepartures;
   const departureDates = orderedDepartures.filter((item) => {
     const date = formatDate(item.departureDate);
@@ -6058,6 +6092,7 @@ function TourHighlightCard({
       </h2>
 
       <div className="mt-1.5 divide-y divide-border/65 font-sans">
+        {tour.exCity?.trim() ? <SidebarSummaryItem icon={MapPin} label="Ex-City" value={tour.exCity} /> : null}
         <SidebarSummaryItem
           icon={Clock3}
           label="Duration"
@@ -6111,7 +6146,7 @@ function TourDepartureDateCard({ departure }: { departure: PublicTourDeparture }
   return (
     <div className="rounded-[8px] border border-primary/20 bg-[#ffeddc] px-2 py-1.5">
       <span className="whitespace-nowrap text-[12px] font-semibold leading-snug @min-[600px]:text-[14px]">
-        {formatDate(departure.departureDate)}/ {new Date(departure.departureDate!).toLocaleDateString("en-GB", { weekday: "short" })}
+        {formatDate(departure.departureDate)}/ {new Date(departure.departureDate!).toLocaleDateString("en-GB", { weekday: "short", timeZone: "Asia/Kolkata" })}
       </span>
     </div>
   );
@@ -6264,10 +6299,10 @@ function SidebarTourActions({
         <div className="rounded-[6px] border border-blue-200 bg-blue-50 px-3 py-2.5 font-sans">
           <p className="flex items-center gap-2 text-[12px] font-bold leading-[1.4] text-secondary">
             <Info aria-hidden="true" className="size-3.5 shrink-0 text-blue-600" />
-            Airfare/Trainfare charges (Additional)
+            Flight / Train Charges (Additional)
           </p>
           <p className="mt-1.5 text-[12px] font-medium leading-[1.5] text-secondary/70">
-            Airfare/Trainfare charges: To Be Added in the booking summary, invoice, booking voucher, and confirmation email.
+            Flight / Train Charges: To Be Added in the booking summary, invoice, booking voucher, and confirmation email.
           </p>
         </div>
       </article>
@@ -6536,6 +6571,30 @@ function PaymentChoiceModal({
         )}
       </div>
     </div>
+  );
+}
+
+function TravelRouteCard({ tour, className }: { tour: PublicTour; className?: string }) {
+  const embedUrl = getTravelRouteEmbedUrl(tour.travelRouteVideo);
+  if (!embedUrl) return null;
+
+  return (
+    <section aria-labelledby="travel-route-heading" className={cn("overflow-hidden rounded-[8px] border border-border bg-card shadow-[0_10px_24px_rgba(67,43,27,0.05)]", className)}>
+      <div className="p-4">
+        <h2 id="travel-route-heading" className="flex items-center gap-2 font-heading text-[18px] font-bold text-secondary">
+          <MapPin className="size-5 text-brand-text" />Travel Route
+        </h2>
+      </div>
+      <iframe
+        src={embedUrl}
+        title={`${tour.tourName} travel route animation`}
+        className="aspect-video w-full border-0"
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        allowFullScreen
+      />
+    </section>
   );
 }
 

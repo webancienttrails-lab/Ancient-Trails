@@ -23,7 +23,7 @@ export function getDepartureSeatsLeft(departure: PublicTourDeparture) {
 }
 
 // Use the site's calendar day, independent of the visitor's timezone.
-function getTravelDay(value: Date | string) {
+export function getTravelDay(value: Date | string) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return "";
   return new Intl.DateTimeFormat("en-CA", {
@@ -31,12 +31,31 @@ function getTravelDay(value: Date | string) {
   }).format(date);
 }
 
+// Preserve the site's calendar date when using local calendar/formatting APIs.
+export function getTravelCalendarDate(value: Date | string) {
+  const day = getTravelDay(value);
+  return new Date(day ? `${day}T12:00:00` : NaN);
+}
+
+export function getVisibleTourDepartures(departures: PublicTourDeparture[], now = new Date()) {
+  const today = getTravelDay(now);
+  return departures.filter(departure => {
+    if (!departure.departureId?.trim() || !departure.tourId?.trim() ||
+        departure.id?.startsWith("fallback-departure-") || departure.validationErrors?.length) return false;
+    if (departure.status === "coming_soon") return !departure.departureDate && !departure.returnDate;
+    if (departure.status !== "scheduled") return false;
+    const day = departure.departureDate ? getTravelDay(departure.departureDate) : "";
+    const end = departure.returnDate ? getTravelDay(departure.returnDate) : "";
+    return Boolean(day && end && day >= today && end >= day);
+  }).sort((left, right) => Date.parse(left.departureDate || "") - Date.parse(right.departureDate || ""));
+}
+
 export function getBookableDepartures(
   departures: PublicTourDeparture[],
   now = new Date()
 ) {
   const today = getTravelDay(now);
-  return departures.filter(departure => {
+  return getVisibleTourDepartures(departures, now).filter(departure => {
     if (departure.validationErrors?.length) return false;
     if (departure.status !== "scheduled" || getDepartureSeatsLeft(departure) <= 0) return false;
     if (!departure.departureId?.trim() || departure.id?.startsWith("fallback-departure-")) return false;

@@ -346,7 +346,7 @@ export function BookingResultPage({
             <DetailLine label="Package Total (Excluding TCS)" value={formatCurrency(booking.packageTotal ?? (booking.subtotal || 0) + (booking.gstAmount || 0))} />
             <AirfareDisclosure excluded={booking.airfareExcluded} amount={booking.airFlightCharges} addedAt={booking.airfareAddedAt} includedInTotal={booking.airfareIncludedInTotal} />
             <DetailLine
-              label={booking.airfareExcluded && !booking.airfareAddedAt && !booking.airFlightCharges ? "Current Total (Excluding Airfare)" : "Grand Total"}
+              label={booking.airfareExcluded && !booking.airfareAddedAt && !booking.airFlightCharges ? "Current Total (Excluding Flight / Train Charges)" : "Grand Total"}
               value={formatCurrency(booking.grandTotal)}
             />
             <DetailLine

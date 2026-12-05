@@ -83,14 +83,18 @@ export type BookingPayload = {
 };
 
 export type BookingConfirmation = {
+  invoiceDiscount?: { type: "fixed" | "percentage"; value: number; amount: number; originalSubtotal: number };
+  invoiceBilling?: { companyName: string; gstin: string; billingAddress: string; state: string; stateCode: string; placeOfSupply: string; gstTreatment: "intra_state" | "inter_state" };
   hotelDetails?: Array<{ destination: string; hotel: string; category: string; nights: number }>;
-  flightDetails?: Array<{ from: string; to: string; airline: string; seats: number; dateTime: string }>;
+  flightDetails?: Array<{ transportType?: "flight" | "train"; from: string; to: string; airline: string; seats: number; dateTime: string }>;
   paymentMethod?: string;
   paymentMode?: string;
   emergencyContactName?: string;
   emergencyContactMobileNumber?: string;
   id: string;
   bookingReference?: string;
+  invoiceNumber?: string;
+  invoiceIssuedAt?: string;
   bookingStatus?: string;
   tourId: string;
   departureId: string;

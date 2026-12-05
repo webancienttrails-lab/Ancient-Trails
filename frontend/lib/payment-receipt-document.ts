@@ -57,7 +57,7 @@ export async function createTravellerPaymentReceiptPdf(item: UserBooking, receip
   const width = pdf.internal.pageSize.getWidth(), height = pdf.internal.pageSize.getHeight();
   const margin = 30, gap = 10, half = (width - margin * 2 - gap) / 2;
   let y = margin;
-  const text = (value: string, x: number, top: number, size = 9, bold = false, align: "left" | "right" = "left") => {
+  const text = (value: string, x: number, top: number, size = 9, bold = false, align: "left" | "center" | "right" = "left") => {
     pdf.setFont("helvetica", bold ? "bold" : "normal"); pdf.setFontSize(size); pdf.setTextColor(30, 41, 59); pdf.text(value, x, top, { align });
   };
   const ensure = (needed: number) => { if (y + needed > height - margin) { pdf.addPage(); y = margin; } };
@@ -96,5 +96,6 @@ export async function createTravellerPaymentReceiptPdf(item: UserBooking, receip
   ensure(65);
   text("For Ancient Trails", width - margin, y + 10, 9, true, "right");
   text("Authorized Signatory", width - margin, y + 45, 9, false, "right");
+  text("This is a computer-generated document and does not require a physical signature.", width / 2, y + 60, 8, false, "center");
   return pdf;
 }

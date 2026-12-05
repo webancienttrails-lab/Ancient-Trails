@@ -1,5 +1,6 @@
 import { sessionFetch, ApiError, apiBaseUrl, apiRequest, type ApiResponse } from "@/lib/api";
 import { getTravellerSession } from "@/lib/auth";
+import type { BookingVoucherSource, BookingVoucherRecord } from "./booking-voucher";
 import type {
   BookingConfirmation,
   BookingKycDocument,
@@ -68,6 +69,13 @@ function getTravellerHeaders(): HeadersInit {
   return {
     "X-Session-Id": session.sessionId,
   };
+}
+
+export function getTravellerBookingVoucher(bookingId: string) {
+  return apiRequest<{ source: BookingVoucherSource; voucher: BookingVoucherRecord }>(
+    `/api/bookings/${encodeURIComponent(bookingId)}/voucher`,
+    { cache: "no-store", headers: getTravellerHeaders() }
+  );
 }
 
 function parseDate(value?: string | null): Date | null {

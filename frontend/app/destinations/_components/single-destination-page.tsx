@@ -1,5 +1,6 @@
 "use client";
 import type { DestinationPageData } from "@/lib/travel-page-data";
+import { useLiveDepartures } from "@/lib/use-live-departures";
 import { DestinationReferencePage } from "./destination-reference-page";
 import { DestinationPhotoGallery } from "./destination-photo-gallery";
 
@@ -91,6 +92,7 @@ const currencyFormatter = new Intl.NumberFormat("en-IN", {
 });
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
   day: "2-digit",
   month: "short",
   year: "numeric",
@@ -568,7 +570,7 @@ export function SingleDestinationPage({
   const initialTours = initialData?.tours.filter(tour => isTourLinkedToDestination(tour, initialData.destination)) ?? [];
   const [destination, setDestination] = useState<PublicDestination | null>(initialData?.destination ?? null);
   const [relatedTours, setRelatedTours] = useState<PublicTour[]>(initialTours);
-  const [departures, setDepartures] = useState<PublicTourDeparture[]>(initialData ? getRelatedDepartures(initialTours, initialData.departures) : []);
+  const [departures, setDepartures] = useLiveDepartures(initialData?.departures);
   const [experts, setExperts] = useState<PublicExpert[]>(initialData?.experts ?? []);
   const [experiences, setExperiences] = useState<PublicExperience[]>(initialData?.experiences.filter(experience => initialTours.some(tour => normalizeCode(tour.tourId) === normalizeCode(experience.tourId))) ?? []);
   const [wishlistTourIds, setWishlistTourIds] = useState<string[]>([]);
@@ -648,7 +650,7 @@ export function SingleDestinationPage({
     return () => {
       isMounted = false;
     };
-  }, [destinationId, initialData]);
+  }, [destinationId, initialData, setDepartures]);
 
   useEffect(() => {
     const syncWishlist = () => {

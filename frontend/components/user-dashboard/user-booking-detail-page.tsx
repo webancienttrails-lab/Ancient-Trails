@@ -1,4 +1,6 @@
 "use client";
+import { createBookingVoucherPdf } from "@/lib/booking-voucher";
+import { getTravellerBookingVoucher } from "@/lib/user-bookings";
 import styles from "./user-booking-detail-page.module.css";
 import { BookingCancellationRequestControl } from "@/components/booking-cancellation-request";
 import { PaymentRetryNotice } from "@/components/payment-retry-notice";
@@ -225,6 +227,7 @@ function escapePdfText(value: string) {
 }
 
 function wrapPdfLine(value: string, maxLength = 88) {
+  value = value.replace(/\bair\s*\/\s*(?:train|flight)(?:\s+(?:fare(?:\s+charges)?|details))?\b/ig, "Flight / Train Details");
   const words = value.replace(/\s+/g, " ").trim().split(" ");
   const lines: string[] = [];
   let currentLine = "";
@@ -301,6 +304,12 @@ function buildSimplePdf(lines: string[]) {
         `(${escapePdfText(line)}) Tj`,
       ]),
       "ET",
+      "BT",
+      "0 0 0 rg",
+      "/F1 8 Tf",
+      `${marginX} 28 Td`,
+      "(This is a computer-generated document and does not require a physical signature.) Tj",
+      "ET",
     ].join("\n");
     const contentObjectId = addObject(
       `<< /Length ${encoder.encode(streamLines).length} >>\nstream\n${streamLines}\nendstream`
@@ -358,6 +367,7 @@ function downloadBlob(blob: Blob, fileName: string) {
 }
 
 function getInvoiceNumber(booking: UserBooking) {
+  if (booking.booking.invoiceNumber) return booking.booking.invoiceNumber;
   const sourceDate =
     booking.booking.paymentCapturedAt ||
     booking.booking.updatedAt ||
@@ -399,7 +409,7 @@ function getFinalInvoiceLineItems(booking: UserBooking) {
           ...roomItems,
           {
             amount: airFlightCharges,
-            description: "Airfare/Trainfare charges",
+            description: "Flight / Train Charges",
             quantity: 1,
             rate: airFlightCharges,
           },
@@ -407,7 +417,7 @@ function getFinalInvoiceLineItems(booking: UserBooking) {
       : roomItems;
   }
 
-  const packageAmount = getTourPackageAmount(booking);
+  const packageAmount = booking.booking.invoiceDiscount?.originalSubtotal ?? getTourPackageAmount(booking);
   const items = [
     {
       amount: packageAmount,
@@ -427,7 +437,7 @@ function getFinalInvoiceLineItems(booking: UserBooking) {
         ...items,
         {
           amount: airFlightCharges,
-          description: "Airfare/Trainfare charges",
+          description: "Flight / Train Charges",
           quantity: 1,
           rate: airFlightCharges,
         },
@@ -435,161 +445,12 @@ function getFinalInvoiceLineItems(booking: UserBooking) {
     : items;
 }
 
-function getVoucherTourDetails(booking: UserBooking) {
-  return (booking.tour || {}) as NonNullable<UserBooking["tour"]> & {
-    accommodationDetails?: string[];
-    exclusions?: string[];
-    flightDetails?: string[];
-    inclusions?: string[];
-  };
-}
 
-function getVoucherDateTime(value?: string | null) {
-  const date = parseDate(value);
 
-  if (!date) {
-    return "-";
-  }
 
-  return `${formatDate(value)}, ${date.toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  })}`;
-}
 
-function getVoucherNights(booking: UserBooking) {
-  const departureDate = parseDate(
-    booking.departure?.departureDate || booking.booking.pricingSnapshot?.departureDate
-  );
-  const returnDate = parseDate(
-    booking.departure?.returnDate || booking.booking.pricingSnapshot?.returnDate
-  );
 
-  if (!departureDate || !returnDate) {
-    return "";
-  }
 
-  const days = Math.max(
-    1,
-    Math.round((returnDate.getTime() - departureDate.getTime()) / 86_400_000) + 1
-  );
-
-  return `${Math.max(0, days - 1)} Night${days === 2 ? "" : "s"}`;
-}
-
-function getVoucherHotelRows(booking: UserBooking) {
-  if (booking.booking.hotelDetails?.length) {
-    return booking.booking.hotelDetails.map((detail) => ({
-      ...detail, nights: `${detail.nights} Night${detail.nights === 1 ? "" : "s"}`,
-    }));
-  }
-  const rooms = booking.booking.pricingSnapshot?.accommodation?.rooms || [];
-  const nights = getVoucherNights(booking) || "-";
-  const destination = getUserBookingLocation(booking);
-  const tourDetails = getVoucherTourDetails(booking);
-
-  if (tourDetails.accommodationDetails?.length) {
-    return tourDetails.accommodationDetails.slice(0, 5).map((hotel, index) => ({
-      category: rooms[index]?.bedSummary || "Selected stay",
-      destination,
-      hotel,
-      nights,
-    }));
-  }
-
-  if (rooms.length > 0) {
-    return rooms.slice(0, 5).map((room) => ({
-      category: room.bedSummary || "Selected stay",
-      destination,
-      hotel: room.title || "Accommodation arranged by Ancient Trails",
-      nights,
-    }));
-  }
-
-  return [
-    {
-      category: "Selected stay",
-      destination,
-      hotel:
-        booking.booking.pricingSnapshot?.accommodation?.optionTitle ||
-        "Accommodation arranged by Ancient Trails",
-      nights,
-    },
-  ];
-}
-
-function getVoucherFlightRows(booking: UserBooking) {
-  if (booking.booking.flightDetails?.length) {
-    return booking.booking.flightDetails.map((detail) => ({
-      ...detail, seats: String(detail.seats), dateTime: getVoucherDateTime(detail.dateTime),
-    }));
-  }
-  const tourDetails = getVoucherTourDetails(booking);
-  const seats = String(booking.booking.totalGuest || 1);
-  const departureDate = formatDate(
-    booking.departure?.departureDate || booking.booking.pricingSnapshot?.departureDate
-  );
-  const returnDate = formatDate(
-    booking.departure?.returnDate || booking.booking.pricingSnapshot?.returnDate
-  );
-
-  if (tourDetails.flightDetails?.length) {
-    return tourDetails.flightDetails.slice(0, 5).map((detail, index) => ({
-      airline: detail,
-      dateTime: index === 0 ? departureDate : returnDate,
-      from: index === 0 ? "Departure city" : getUserBookingLocation(booking),
-      seats,
-      to: index === 0 ? getUserBookingLocation(booking) : "Return city",
-    }));
-  }
-
-  return [
-    {
-      airline: booking.booking.airfareExcluded && !booking.booking.airfareAddedAt && !booking.booking.airFlightCharges
-        ? "Airfare/Trainfare charges: To Be Added"
-        : "Flight details will be shared after airline confirmation",
-      dateTime: departureDate,
-      from: "Departure city",
-      seats,
-      to: getUserBookingLocation(booking),
-    },
-    {
-      airline: "Final airline schedule will be shared before departure",
-      dateTime: returnDate,
-      from: getUserBookingLocation(booking),
-      seats,
-      to: "Return city",
-    },
-  ];
-}
-
-function getVoucherInclusions(booking: UserBooking) {
-  const tourDetails = getVoucherTourDetails(booking);
-
-  return tourDetails.inclusions?.length
-    ? tourDetails.inclusions
-    : [
-        "Accommodation in selected hotels as per booking.",
-        "Meals, sightseeing and transfers included in the tour package.",
-        ...(booking.booking.airFlightCharges ? ["Airfare/Trainfare charges shown separately in the final booking amount."] : []),
-        "Tour assistance from the Ancient Trails team.",
-        "Applicable taxes as shown in the payment summary.",
-      ];
-}
-
-function getVoucherExclusions(booking: UserBooking) {
-  const tourDetails = getVoucherTourDetails(booking);
-
-  return tourDetails.exclusions?.length
-    ? tourDetails.exclusions
-    : [
-        "Personal expenses such as laundry, telephone, shopping and beverages.",
-        "Any increase in airfare, airport taxes or government levies after booking.",
-        "Visa, permits or entrance fees unless mentioned in inclusions.",
-        "Expenses caused by delays, accidents, illness or itinerary changes.",
-        "Anything not specifically mentioned in the inclusions.",
-      ];
-}
 
 function loadPdfImageDataUrl(source: string) {
   if (typeof window === "undefined") {
@@ -620,539 +481,21 @@ function loadPdfImageDataUrl(source: string) {
 }
 
 async function downloadBookingVoucherPdf(booking: UserBooking) {
-  const currency = booking.booking.paymentCurrency || "INR";
-  const reference = getUserBookingReference(booking);
-  const primaryGuest = booking.booking.guestDetails[0];
-  const travellers = getBookingTravellers(booking);
-  const issueDate = getVoucherDateTime(
-    booking.booking.paymentCapturedAt || booking.booking.updatedAt
-  );
-  const departureDate = formatDate(
-    booking.departure?.departureDate || booking.booking.pricingSnapshot?.departureDate
-  );
-  const returnDate = formatDate(
-    booking.departure?.returnDate || booking.booking.pricingSnapshot?.returnDate
-  );
-  const totalAmount = getTotalAmount(booking);
-  const subtotal = booking.booking.subtotal || getTourPackageAmount(booking);
-  const gstPercentage = booking.booking.gstPercentage || 0;
-  const gstAmount = booking.booking.gstAmount || 0;
-  const airFlightCharges = booking.booking.airFlightCharges || 0;
-
   try {
-    const { default: jsPDF } = await import("jspdf");
-    const pdf = new jsPDF({
-      format: "a4",
-      orientation: "portrait",
-      unit: "pt",
+    const [response, logoDataUrl] = await Promise.all([
+      getTravellerBookingVoucher(booking.booking.id),
+      fetchSiteLogoUrl().then(loadPdfImageDataUrl),
+    ]);
+    const pdf = await createBookingVoucherPdf(response.data.source, {
+      content: response.data.voucher.content, logoDataUrl, voucherNumber: response.data.voucher.voucherNumber,
     });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const margin = 26;
-    const navy: [number, number, number] = [24, 49, 79];
-    const orange: [number, number, number] = [212, 114, 32];
-    const orangeText: [number, number, number] = [214, 106, 26];
-    const orangeDark: [number, number, number] = [169, 80, 0];
-    const paleOrange: [number, number, number] = [255, 244, 236];
-    const paleBlue: [number, number, number] = [238, 247, 253];
-    const lineColor: [number, number, number] = [232, 222, 214];
-    const bodyTextSize = 10.5;
-    const tableTextSize = 7.8;
-    const logoDataUrl = await loadPdfImageDataUrl(await fetchSiteLogoUrl());
-
-    const text = (
-      value: string,
-      x: number,
-      y: number,
-      options: {
-        align?: "left" | "center" | "right";
-        color?: [number, number, number];
-        size?: number;
-        style?: "bold" | "normal";
-      } = {}
-    ) => {
-      pdf.setFont("helvetica", options.style || "normal");
-      pdf.setFontSize(options.size || 9);
-      pdf.setTextColor(...(options.color || navy));
-      pdf.text(value, x, y, { align: options.align || "left" });
-    };
-
-    const rounded = (
-      x: number,
-      y: number,
-      width: number,
-      height: number,
-      fill: [number, number, number] = [255, 255, 255]
-    ) => {
-      pdf.setFillColor(...fill);
-      pdf.setDrawColor(...lineColor);
-      pdf.roundedRect(x, y, width, height, 6, 6, "FD");
-    };
-
-    const header = (showVoucherTitle = false) => {
-      text(issueDate, margin, 24, { color: [88, 103, 122], size: 7 });
-      text("Booking Confirmation Voucher", pageWidth - margin, 24, {
-        align: "right",
-        color: [88, 103, 122],
-        size: 7,
-        style: "bold",
-      });
-      if (logoDataUrl) {
-        addContainedPdfImage(pdf, logoDataUrl, {
-          x: margin + 12, y: 48, width: 100, height: 48,
-        });
-      } else {
-        pdf.setFillColor(...orangeDark);
-        pdf.roundedRect(margin + 18, 50, 58, 38, 6, 6, "F");
-        text("ancient", margin + 47, 66, {
-          align: "center",
-          color: [255, 255, 255],
-          size: 13,
-          style: "bold",
-        });
-        text("trails", margin + 47, 81, {
-          align: "center",
-          color: [255, 255, 255],
-          size: 13,
-          style: "bold",
-        });
-        text("A QUEST FOR", margin + 47, 101, {
-          align: "center",
-          color: orangeText,
-          size: 5,
-          style: "bold",
-        });
-        text("INDIAN HERITAGE", margin + 47, 109, {
-          align: "center",
-          color: orangeText,
-          size: 5,
-          style: "bold",
-        });
-      }
-      text("Ancient", pageWidth / 2 - 8, 62, {
-        align: "right",
-        color: navy,
-        size: 18,
-        style: "bold",
-      });
-      text("Trails", pageWidth / 2 - 4, 62, {
-        color: orangeText,
-        size: 18,
-        style: "bold",
-      });
-      text("Ancient Trails LLP", pageWidth / 2, 82, {
-        align: "center",
-        color: navy,
-        size: 9,
-        style: "bold",
-      });
-      text("+91 7272900202", pageWidth / 2 - 62, 104, {
-        align: "right",
-        color: navy,
-        size: 7,
-      });
-      text("travelwith@ancient-trails.com", pageWidth / 2 + 22, 104, {
-        color: navy,
-        size: 7,
-      });
-      if (showVoucherTitle) {
-        text("Booking Confirmation Voucher", pageWidth / 2, 146, {
-          align: "center",
-          color: navy,
-          size: 18,
-          style: "bold",
-        });
-        text("JOURNEYS  |  HERITAGE  |  MEMORABLE EXPERIENCES", pageWidth / 2, 164, {
-          align: "center",
-          color: [126, 139, 156],
-          size: 5,
-        });
-        pdf.setDrawColor(...orange);
-        pdf.line(pageWidth / 2 - 36, 154, pageWidth / 2 + 36, 154);
-      }
-    };
-
-    const footer = (pageNumber: number) => {
-      pdf.setFillColor(...navy);
-      pdf.rect(0, pageHeight - 24, pageWidth, 24, "F");
-      pdf.setFillColor(...orangeDark);
-      pdf.rect(0, pageHeight - 27, pageWidth, 3, "F");
-      text("www.ancient-trails.com", margin + 18, pageHeight - 9, {
-        color: [255, 255, 255],
-        size: 7,
-      });
-      text(`Page ${pageNumber} of ${pdf.getNumberOfPages()}`, pageWidth - margin, pageHeight - 9, {
-        align: "right",
-        color: [255, 255, 255],
-        size: 7,
-      });
-    };
-
-    const sectionTitle = (title: string, y: number, strap = "") => {
-      const titleX = margin + 24;
-      const titleSize = 13;
-
-      rounded(margin, y, pageWidth - margin * 2, 36);
-      text(title, titleX, y + 23, {
-        color: navy,
-        size: titleSize,
-        style: "bold",
-      });
-      if (strap) {
-        text(strap, pageWidth - margin - 8, y + 21, {
-          align: "right",
-          color: [126, 139, 156],
-          size: 5,
-        });
-      }
-    };
-
-    const table = (
-      startY: number,
-      columns: Array<{ label: string; width: number }>,
-      rows: string[][],
-      rowHeight = 28
-    ) => {
-      const tableWidth = columns.reduce((sum, column) => sum + column.width, 0);
-      let y = startY;
-      let x = margin + 16;
-
-      pdf.setFillColor(...paleBlue);
-      pdf.rect(x, y, tableWidth, 22, "F");
-      columns.forEach((column) => {
-        text(column.label.toUpperCase(), x + 6, y + 14, {
-          color: navy,
-          size: 6,
-          style: "bold",
-        });
-        x += column.width;
-      });
-      y += 22;
-      rows.forEach((row) => {
-        const actualHeight = Math.max(rowHeight, ...columns.map((column, index) => {
-          pdf.setFontSize(tableTextSize);
-          return pdf.splitTextToSize(row[index] || "-", column.width - 10).length * 10 + 12;
-        }));
-        x = margin + 16;
-        columns.forEach((column, index) => {
-          pdf.setDrawColor(...lineColor);
-          pdf.rect(x, y, column.width, actualHeight, "S");
-          pdf.setFont("helvetica", "normal");
-          pdf.setFontSize(tableTextSize);
-          const lines = pdf.splitTextToSize(row[index] || "-", column.width - 10);
-          text(lines.join("\n"), x + 6, y + 11, {
-            color: [31, 52, 74],
-            size: tableTextSize,
-          });
-          x += column.width;
-        });
-        y += actualHeight;
-      });
-      return y;
-    };
-
-    const bulletList = (items: string[], x: number, y: number, maxWidth: number) => {
-      let currentY = y;
-      items.slice(0, 9).forEach((item) => {
-        pdf.setFillColor(...orangeDark);
-        pdf.circle(x, currentY - 3, 1.8, "F");
-        const lines = pdf.splitTextToSize(item, maxWidth);
-        text(lines.join("\n"), x + 8, currentY, {
-          color: [31, 52, 74],
-          size: bodyTextSize,
-        });
-        currentY += Math.max(15, lines.length * 13);
-      });
-      return currentY;
-    };
-
-    header(true);
-    let y = 186;
-    const metricGap = 8;
-    const metricWidth = (pageWidth - margin * 2 - metricGap * 3) / 4;
-    [
-      ["Booking Date", formatDate(booking.booking.createdAt)],
-      ["Duration", getUserBookingDuration(booking)],
-      ["Total Guest(s)", String(booking.booking.totalGuest || 1)],
-      ["Price", formatPdfAmount(totalAmount)],
-    ].forEach(([label, value], index) => {
-      const metricX = margin + index * (metricWidth + metricGap);
-
-      rounded(metricX, y, metricWidth, 58, index % 2 ? [255, 255, 255] : paleOrange);
-      text(label.toUpperCase(), metricX + 18, y + 23, {
-        color: [95, 110, 128],
-        size: 6,
-        style: "bold",
-      });
-      text(value, metricX + 18, y + 39, {
-        color: navy,
-        size: 10,
-        style: "bold",
-      });
-    });
-    y += 74;
-
-    sectionTitle("BOOKING DETAILS", y, "TRAVEL  -  EXPLORE  -  DISCOVER");
-    rounded(margin, y + 42, pageWidth - margin * 2, 116);
-    const detailRows = [
-      ["TOUR NAME", getUserBookingTitle(booking), "BOOKING ID", reference],
-      ["CUSTOMER NAME", getGuestName(primaryGuest) || "Traveller", "CONTACT NUMBER", [primaryGuest?.countryCode, primaryGuest?.mobileNumber].filter(Boolean).join(" ") || "-"],
-      ["TOUR DATE", `${departureDate} to ${returnDate}`, "TOTAL ROOMS", String(Math.max(1, getVoucherHotelRows(booking).length))],
-    ];
-    detailRows.forEach((row, index) => {
-      const rowY = y + 68 + index * 28;
-      text(row[0], margin + 44, rowY, { color: navy, size: 7, style: "bold" });
-      text(`: ${row[1]}`, margin + 122, rowY, {
-        color: [31, 52, 74],
-        size: bodyTextSize,
-      });
-      text(row[2], margin + 310, rowY, { color: navy, size: 7, style: "bold" });
-      text(`: ${row[3]}`, margin + 407, rowY, {
-        color: [31, 52, 74],
-        size: bodyTextSize,
-      });
-    });
-    y += 176;
-
-    const newContentPage = () => { pdf.addPage(); header(); return 142; };
-    const travelSection = (title: string, start: number, columns: Array<{ label: string; width: number }>, rows: string[][], rowHeight: number, minimumHeight: number, strap: string) => {
-      let currentY = start;
-      const remaining = [...rows];
-      while (remaining.length) {
-        if (currentY + 160 > pageHeight - 45) currentY = newContentPage();
-        let height = 22;
-        const chunk: string[][] = [];
-        while (remaining.length) {
-          const row = remaining[0];
-          pdf.setFontSize(tableTextSize);
-          const nextHeight = Math.max(rowHeight, ...columns.map((column, i) => pdf.splitTextToSize(row[i] || "-", column.width - 10).length * 10 + 12));
-          if (currentY + 66 + height + nextHeight > pageHeight - 45) break;
-          chunk.push(remaining.shift()!);
-          height += nextHeight;
-        }
-        if (!chunk.length) { currentY = newContentPage(); continue; }
-        sectionTitle(title, currentY, strap);
-        const panelHeight = Math.max(minimumHeight, height + 24);
-        rounded(margin, currentY + 42, pageWidth - margin * 2, panelHeight);
-        table(currentY + 54, columns, chunk, rowHeight);
-        currentY += panelHeight + 60;
-        if (remaining.length) currentY = newContentPage();
-      }
-      return currentY;
-    };
-    y = travelSection("HOTEL", y,
-      [
-        { label: "Destination", width: 130 },
-        { label: "Hotel Name", width: 220 },
-        { label: "Hotel Category", width: 95 },
-        { label: "Night", width: 72 },
-      ],
-      getVoucherHotelRows(booking).map((row) => [
-        row.destination,
-        row.hotel,
-        row.category,
-        row.nights,
-      ]),
-      25, 124, "COMFORTABLE STAYS  -  GREAT LOCATIONS"
-    );
-
-    if (y + 160 > pageHeight - 45) y = newContentPage();
-    sectionTitle("PASSENGERS", y, "TRAVELERS ON THIS BOOKING");
-    rounded(margin, y + 42, pageWidth - margin * 2, 102);
-    table(
-      y + 54,
-      [
-        { label: "Full Name", width: 160 },
-        { label: "Gender", width: 80 },
-        { label: "Email", width: 170 },
-        { label: "Phone", width: 107 },
-      ],
-      travellers.slice(0, 4).map((traveller) => [
-        getGuestName(traveller) || "Traveller",
-        traveller.gender || "-",
-        traveller.email || primaryGuest?.email || "-",
-        [traveller.countryCode, traveller.mobileNumber].filter(Boolean).join(" ") ||
-          [primaryGuest?.countryCode, primaryGuest?.mobileNumber].filter(Boolean).join(" ") ||
-          "-",
-      ]),
-      25
-    );
-    footer(1);
-
-    pdf.addPage();
-    header();
-    y = 142;
-    y = travelSection("FLIGHT", y,
-      [
-        { label: "From", width: 120 },
-        { label: "To", width: 140 },
-        { label: "Airline", width: 145 },
-        { label: "Seats", width: 50 },
-        { label: "Date Time", width: 62 },
-      ],
-      getVoucherFlightRows(booking).map((row) => [
-        row.from,
-        row.to,
-        row.airline,
-        row.seats,
-        row.dateTime,
-      ]),
-      42, 150, "JOURNEYS  -  CONNECTING DESTINATIONS  -  FLY TO EXPLORE"
-    );
-
-    if (y + 200 > pageHeight - 45) y = newContentPage();
-    sectionTitle("INCLUSION", y, "WHAT'S INCLUDED  -  TRAVEL WITH CONFIDENCE");
-    rounded(margin, y + 42, pageWidth - margin * 2, 152);
-    bulletList(getVoucherInclusions(booking), margin + 36, y + 66, pageWidth - margin * 2 - 66);
-    y += 212;
-
-    if (y + 200 > pageHeight - 45) y = newContentPage();
-    sectionTitle("EXCLUSION", y, "THINGS NOT INCLUDED  -  PLAN BETTER");
-    rounded(margin, y + 42, pageWidth - margin * 2, 152);
-    bulletList(getVoucherExclusions(booking), margin + 36, y + 66, pageWidth - margin * 2 - 66);
-    footer(2);
-
-    pdf.addPage();
-    header();
-    y = 142;
-    sectionTitle("TERMS AND CONDITIONS", y, "TRAVEL  -  EXPLORE  -  DISCOVER");
-    rounded(margin, y + 42, pageWidth - margin * 2, 142);
-    bulletList(
-      [
-        "Carry valid government ID proof for every traveller.",
-        "Report at the communicated location and time before departure.",
-        "Airline schedules, baggage allowance and route changes are governed by airline rules.",
-        "Any extra expenses due to delay, accident, illness or personal choices are payable by the traveller.",
-        "Anything not specifically mentioned in inclusions remains excluded.",
-      ],
-      margin + 36,
-      y + 66,
-      pageWidth - margin * 2 - 66
-    );
-    y += 202;
-
-    sectionTitle("BOOKING SUMMARY", y, "JOURNEYS  -  HERITAGE  -  MEMORABLE EXPERIENCES");
-    rounded(margin, y + 42, pageWidth - margin * 2, 72);
-    text("BOOKING DATE", margin + 82, y + 76, {
-      color: navy,
-      size: 7,
-      style: "bold",
-    });
-    text(formatDate(booking.booking.createdAt), margin + 82, y + 93, {
-      color: navy,
-      size: 12,
-      style: "bold",
-    });
-    text("DUE DATE", margin + 345, y + 76, {
-      color: navy,
-      size: 7,
-      style: "bold",
-    });
-    text(formatDate(booking.booking.balanceDueDate || booking.booking.createdAt), margin + 345, y + 93, {
-      color: navy,
-      size: 12,
-      style: "bold",
-    });
-    y += 132;
-
-    sectionTitle("PAYMENT DETAILS", y, "SECURE PAYMENTS  -  TRANSPARENT BILLING");
-    const paymentPanelY = y + 42;
-    const paymentPanelWidth = pageWidth - margin * 2;
-    const paymentGridX = margin + 24;
-    const paymentGridY = paymentPanelY + 24;
-    const paymentCardGap = 8;
-    const paymentCardWidth = (paymentPanelWidth - 48 - paymentCardGap) / 2;
-    const paymentCardHeight = 24;
-    const tax = getBookingTaxBreakdown(booking.booking);
-    const paymentItems = [
-      ["BASIC AMOUNT", formatPdfCurrency(subtotal, currency)],
-      ["PACKAGE TOTAL (EXCLUDING TCS)", formatPdfCurrency(tax.packageTotal, currency)],
-      [`TAX AMOUNT (GST ${gstPercentage}%)`, formatPdfCurrency(gstAmount, currency)],
-      ...(tax.applicable ? [[tax.label, formatPdfCurrency(tax.amount, currency)]] : []),
-      ...(booking.booking.airfareExcluded || airFlightCharges > 0 ? [[booking.booking.airfareIncludedInTotal ? "Airfare/Trainfare charges (Included in Total)" : "+ Airfare/Trainfare charges (Additional)", booking.booking.airfareAddedAt || airFlightCharges > 0 ? formatPdfCurrency(airFlightCharges, currency) : "Airfare/Trainfare charges: To Be Added"]] : []),
-      ["OUTSTANDING BALANCE", formatPdfCurrency(getBalanceAmount(booking), currency)],
-      ["DUE DATE", formatDate(booking.booking.balanceDueDate || booking.booking.createdAt)],
-      ["ROUNDOFF", formatPdfCurrency(0, currency)],
-      ["TOTAL PAID", formatPdfCurrency(getPaidAmount(booking), currency)],
-      ...(getPaidAmount(booking) > totalAmount ? [["REFUND DUE", formatPdfCurrency(getPaidAmount(booking) - totalAmount, currency)]] : []),
-    ];
-    const paymentGridRowCount = Math.ceil(paymentItems.length / 2);
-    const paymentGridHeight =
-      paymentGridRowCount * paymentCardHeight +
-      Math.max(0, paymentGridRowCount - 1) * paymentCardGap;
-    const grandTotalY = paymentGridY + paymentGridHeight + 10;
-    const paymentPanelHeight = grandTotalY - paymentPanelY + 40;
-
-    rounded(margin, paymentPanelY, paymentPanelWidth, paymentPanelHeight);
-    paymentItems.forEach(([label, value], index) => {
-      const columnIndex = index % 2;
-      const rowIndex = Math.floor(index / 2);
-      const cardX = paymentGridX + columnIndex * (paymentCardWidth + paymentCardGap);
-      const cardY = paymentGridY + rowIndex * (paymentCardHeight + 8);
-      const fill = rowIndex % 2 === 0 ? [255, 255, 255] : [253, 250, 247];
-
-      rounded(cardX, cardY, paymentCardWidth, paymentCardHeight, fill as [number, number, number]);
-      text(label, cardX + 10, cardY + (label.includes("Airfare/Trainfare charges") ? 8 : 15.5), {
-        color: navy,
-        size: 7.2,
-        style: "bold",
-      });
-      text(value, cardX + paymentCardWidth - 10, cardY + (label.includes("Airfare/Trainfare charges") ? 21 : 15.5), {
-        align: "right",
-        color: [31, 52, 74],
-        size: 9.8,
-      });
-    });
-
-    rounded(margin + 24, grandTotalY, paymentPanelWidth - 48, 30, paleOrange);
-    text(booking.booking.airfareExcluded && !booking.booking.airfareAddedAt && !airFlightCharges ? "CURRENT TOTAL (EXCLUDING AIRFARE)" : "GRAND TOTAL", margin + 44, grandTotalY + 20, {
-      color: navy,
-      size: 8,
-      style: "bold",
-    });
-    text(formatPdfCurrency(totalAmount, currency), pageWidth - margin - 44, grandTotalY + 20, {
-      align: "right",
-      color: navy,
-      size: 12,
-      style: "bold",
-    });
-
-    y += paymentPanelHeight + 60;
-    if (booking.booking.airfareExcluded && !booking.booking.airfareAddedAt && !airFlightCharges) {
-      pdf.setFontSize(8);
-      const noteLines = pdf.splitTextToSize(AIRFARE_NOTE, pageWidth - margin * 2);
-      pdf.text(noteLines, margin, y);
-      y += noteLines.length * 10 + 12;
-    }
-    rounded(margin, y, pageWidth - margin * 2, 64);
-    text("CUSTOMER'S SIGNATURE", margin + 66, y + 21, {
-      color: navy,
-      size: 7,
-      style: "bold",
-    });
-    pdf.setDrawColor(...lineColor);
-    pdf.line(margin + 66, y + 44, margin + 280, y + 44);
-    text("BOOKED BY", margin + 390, y + 21, {
-      color: navy,
-      size: 7,
-      style: "bold",
-    });
-    text("Ancient Trails", margin + 390, y + 38, {
-      color: [31, 52, 74],
-      size: bodyTextSize,
-    });
-    footer(3);
-
-    for (let page = 1; page <= pdf.getNumberOfPages(); page++) {
-      pdf.setPage(page);
-      footer(page);
-    }
-    pdf.save(`${reference}-Ancient-Trails-Booking-Voucher.pdf`);
+    pdf.save(`${response.data.voucher.voucherNumber}-Ancient-Trails-Booking-Voucher.pdf`);
   } catch (error) {
     console.error("Booking voucher PDF download failed", error);
     window.alert("Booking voucher PDF could not be downloaded. Please try again.");
   }
 }
+
 
 async function downloadBookingInvoicePdf(booking: UserBooking) {
   const currency = booking.booking.paymentCurrency || "INR";
@@ -1194,10 +537,10 @@ async function downloadBookingInvoicePdf(booking: UserBooking) {
     const text = (value: string, x: number, top: number, size = 9, bold = false, align: "left" | "right" = "left", accent = false) => {
       pdf.setFont("helvetica", bold ? "bold" : "normal"); pdf.setFontSize(size);
       if (accent) pdf.setTextColor(214, 106, 26); else pdf.setTextColor(30, 41, 59);
-      pdf.text(value, x, top, { align });
+      pdf.text(value.replace(/\bair\s*\/\s*(?:train|flight)(?:\s+(?:fare(?:\s+charges)?|details))?\b/ig, "Flight / Train Details"), x, top, { align });
     };
     const wrap = (value: string, w: number, size = 9): string[] => {
-      pdf.setFont("helvetica", "normal"); pdf.setFontSize(size); return pdf.splitTextToSize(value, w);
+      pdf.setFont("helvetica", "normal"); pdf.setFontSize(size); return pdf.splitTextToSize(value.replace(/\bair\s*\/\s*(?:train|flight)(?:\s+(?:fare(?:\s+charges)?|details))?\b/ig, "Flight / Train Details"), w);
     };
     const box = (x: number, top: number, w: number, h: number, shaded = false) => {
       pdf.setDrawColor(226, 232, 240); pdf.setLineWidth(0.6);
@@ -1230,7 +573,11 @@ async function downloadBookingInvoicePdf(booking: UserBooking) {
     panels("ANCIENT TRAILS", [contact.officeAddress, contact.emailId ? "Email: " + contact.emailId : "",
       "Phone: " + [...new Set([contact.primaryCalling, contact.secondaryCalling, contact.landline].filter(Boolean))].join(" | "),
       contact.whatsapp ? "WhatsApp: " + contact.whatsapp : ""].filter(Boolean), "BILL TO", [getGuestName(leadGuest) || "Traveller",
-      "Email: " + (leadGuest?.email || "-"), "Phone: " + [leadGuest?.countryCode, leadGuest?.mobileNumber].filter(Boolean).join(" "), leadGuest?.address || "-"]);
+      "Email: " + (leadGuest?.email || "-"), "Phone: " + [leadGuest?.countryCode, leadGuest?.mobileNumber].filter(Boolean).join(" "),
+      booking.booking.invoiceBilling?.billingAddress || leadGuest?.address || "-",
+      ...(booking.booking.invoiceBilling?.companyName ? [booking.booking.invoiceBilling.companyName] : []),
+      ...(booking.booking.invoiceBilling?.gstin ? ["GSTIN: " + booking.booking.invoiceBilling.gstin] : []),
+      ...(booking.booking.invoiceBilling?.stateCode ? ["Place of supply: " + booking.booking.invoiceBilling.placeOfSupply] : [])]);
     const detailFields = [
       ["Tour", getUserBookingTitle(booking)], ["Duration", getUserBookingDuration(booking)],
       ["Departure", formatDate(booking.departure?.departureDate || booking.booking.pricingSnapshot?.departureDate)], ["Guests", getUserBookingTravellerLabel(booking)],
@@ -1258,12 +605,18 @@ async function downloadBookingInvoicePdf(booking: UserBooking) {
       text(formatPdfAmount(item.amount), pageWidth - margin - 12, y + 18, 9, true, "right"); y += h;
     } y += gap;
     const rows = [
+      ...(booking.booking.invoiceDiscount?.amount ? [["Package Subtotal", formatPdfCurrency(booking.booking.invoiceDiscount.originalSubtotal, currency)],
+        [booking.booking.invoiceDiscount.type === "percentage" ? `Discount (${booking.booking.invoiceDiscount.value}%)` : "Discount", "- " + formatPdfCurrency(booking.booking.invoiceDiscount.amount, currency)]] : []),
       ["Subtotal (Taxable Value)", formatPdfCurrency(booking.booking.subtotal || 0, currency)],
-      ["GST (" + (booking.booking.gstPercentage || 0) + "%)", formatPdfCurrency(booking.booking.gstAmount || 0, currency)],
+      ...(booking.booking.invoiceBilling?.stateCode ? booking.booking.invoiceBilling.gstTreatment === "inter_state" ?
+        [[`IGST (${booking.booking.gstPercentage || 0}%)`, formatPdfCurrency(booking.booking.gstAmount || 0, currency)]] :
+        [[`CGST (${(booking.booking.gstPercentage || 0) / 2}%)`, formatPdfCurrency(Math.round((booking.booking.gstAmount || 0) / 2), currency)],
+         [`SGST (${(booking.booking.gstPercentage || 0) / 2}%)`, formatPdfCurrency((booking.booking.gstAmount || 0) - Math.round((booking.booking.gstAmount || 0) / 2), currency)]] :
+        [["GST (" + (booking.booking.gstPercentage || 0) + "%)", formatPdfCurrency(booking.booking.gstAmount || 0, currency)]]),
       ...(booking.booking.tcsApplicable ? [[getBookingTaxBreakdown(booking.booking).label, formatPdfCurrency(booking.booking.tcsAmount || 0, currency)]] : []),
-      ["Package Total (Excluding TCS)", formatPdfCurrency(getBookingTaxBreakdown(booking.booking).packageTotal, currency)],
-      ...(airFlightCharges > 0 ? [[booking.booking.airfareIncludedInTotal ? "Airfare (Included)" : "Additional Airfare", formatPdfCurrency(airFlightCharges, currency)]] : []),
-      [booking.booking.airfareExcluded && !booking.booking.airfareAddedAt && !airFlightCharges ? "Total (Excluding Airfare)" : "Total Payable", formatPdfCurrency(totalAmount, currency)],
+      ["Package Total", formatPdfCurrency(getBookingTaxBreakdown(booking.booking).packageTotal, currency)],
+      ...(airFlightCharges > 0 ? [[booking.booking.airfareIncludedInTotal ? "Flight / Train Charges (Included)" : "Additional Flight / Train Charges", formatPdfCurrency(airFlightCharges, currency)]] : []),
+      [booking.booking.airfareExcluded && !booking.booking.airfareAddedAt && !airFlightCharges ? "Total (Excluding Flight / Train Charges)" : "Total Payable", formatPdfCurrency(totalAmount, currency)],
       ["Amount Paid", formatPdfCurrency(paidAmount, currency)], ["Balance Due", formatPdfCurrency(balanceAmount, currency)],
       ...(paidAmount > totalAmount ? [["Refund Due", formatPdfCurrency(paidAmount - totalAmount, currency)]] : []),
     ];
@@ -1279,7 +632,15 @@ async function downloadBookingInvoicePdf(booking: UserBooking) {
     }); y += h + gap;
     panels("PAYMENT DETAILS", ["Mode: " + formatBookingPaymentMethod(booking.booking),
       "Transaction ID: " + (booking.booking.paymentId || booking.booking.paymentOrderId || "-"), "Payment Date: " + paymentDate,
-      "Issue Date: " + issueDate, "Payment Status: FULLY PAID"], "For Ancient Trails", ["", "", "", "Authorized Signatory"]);
+      "Issue Date: " + issueDate, "Payment Status: " + (balanceAmount > 0 ? paidAmount > 0 ? "PART PAID" : "PAYMENT PENDING" : "FULLY PAID")], "For Ancient Trails", ["", "", "", "Authorized Signatory"]);
+    for (let page = 1; page <= pdf.getNumberOfPages(); page++) {
+      pdf.setPage(page);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(8);
+      pdf.setTextColor(30, 41, 59);
+      pdf.text("This is a computer-generated document and does not require a physical signature.",
+        pageWidth / 2, pageHeight - 15, { align: "center" });
+    }
     pdf.save(`${invoiceNumber}-Ancient-Trails-Final-Invoice.pdf`);
     return;
   } catch (error) {
@@ -1295,6 +656,10 @@ async function downloadBookingInvoicePdf(booking: UserBooking) {
     `Booking ID: ${getUserBookingReference(booking)}`,
     "",
     "Traveller",
+    ...(booking.booking.invoiceBilling?.companyName ? [`Company: ${booking.booking.invoiceBilling.companyName}`] : []),
+    ...(booking.booking.invoiceBilling?.gstin ? [`GSTIN: ${booking.booking.invoiceBilling.gstin}`] : []),
+    ...(booking.booking.invoiceBilling?.billingAddress ? [`Billing address: ${booking.booking.invoiceBilling.billingAddress}`] : []),
+    ...(booking.booking.invoiceBilling?.stateCode ? [`Place of supply: ${booking.booking.invoiceBilling.placeOfSupply}`] : []),
     `Name: ${getGuestName(leadGuest) || "Traveller"}`,
     `Email: ${leadGuest?.email || "-"}`,
     `Mobile: ${[leadGuest?.countryCode, leadGuest?.mobileNumber].filter(Boolean).join(" ") || "-"}`,
@@ -1308,10 +673,11 @@ async function downloadBookingInvoicePdf(booking: UserBooking) {
     `Travellers: ${getUserBookingTravellerLabel(booking)}`,
     "",
     "Payment Summary",
+    ...(booking.booking.invoiceDiscount?.amount ? [`Discount: -${formatPdfCurrency(booking.booking.invoiceDiscount.amount, currency)}`] : []),
     `Tour Package Amount: ${formatPdfCurrency(getTourPackageAmount(booking), currency)}`,
     ...(booking.booking.airfareExcluded || airFlightCharges > 0 ? [
-      booking.booking.airfareIncludedInTotal ? "Airfare/Trainfare charges (Included in Total)" : "+ Airfare/Trainfare charges (Additional)",
-      booking.booking.airfareAddedAt || airFlightCharges > 0 ? `Airfare/Trainfare charges: ${formatPdfCurrency(airFlightCharges, currency)}` : "Airfare/Trainfare charges: To Be Added",
+      booking.booking.airfareIncludedInTotal ? "Flight / Train Charges (Included in Total)" : "+ Flight / Train Charges (Additional)",
+      booking.booking.airfareAddedAt || airFlightCharges > 0 ? `Flight / Train Charges: ${formatPdfCurrency(airFlightCharges, currency)}` : "Flight / Train Charges: To Be Added",
       ...(!booking.booking.airfareAddedAt && !airFlightCharges ? [AIRFARE_NOTE] : []),
     ] : []),
     `Total Booking Amount: ${formatPdfCurrency(getTotalAmount(booking), currency)}`,
@@ -1610,7 +976,7 @@ function PaymentSummaryCard({
         <SummaryRow label="Tour Package Amount" value={formatCurrency(tourPackageAmount, currency)} />
 <AirfareDisclosure excluded={booking.booking.airfareExcluded} amount={airFlightCharges} addedAt={booking.booking.airfareAddedAt} includedInTotal={booking.booking.airfareIncludedInTotal} />
         <SummaryRow
-          label={booking.booking.airfareExcluded && !booking.booking.airfareAddedAt && !airFlightCharges ? "Current Total (Excluding Airfare)" : "Total Booking Amount"}
+          label={booking.booking.airfareExcluded && !booking.booking.airfareAddedAt && !airFlightCharges ? "Current Total (Excluding Flight / Train Charges)" : "Total Booking Amount"}
           value={formatCurrency(totalAmount, currency)}
           valueClassName="text-secondary"
         />
@@ -2083,7 +1449,7 @@ function PaymentHistory({ booking }: { booking: UserBooking }) {
   return (
     <DetailShell icon={WalletCards} title="Payment History">
       {(booking.booking.collectionHistory || []).map(entry => <p key={entry.paymentId} className="mb-2 text-sm">
-        {formatCurrency(entry.amount, currency)} received | Airfare/Trainfare charges: {formatCurrency(entry.airfareAmount, currency)} | {entry.paymentId} | {formatDate(entry.paidAt)}
+        {formatCurrency(entry.amount, currency)} received | Flight / Train Charges: {formatCurrency(entry.airfareAmount, currency)} | {entry.paymentId} | {formatDate(entry.paidAt)}
       </p>)}
       {paidAmount > 0 ? (
         <article className="flex flex-col gap-2 rounded-[7px] border border-border bg-background px-3 py-3 sm:flex-row sm:items-center sm:justify-between">

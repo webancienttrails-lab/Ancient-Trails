@@ -87,6 +87,7 @@ export function UserPaymentReceiptsPage({ bookingId }: { bookingId: string }) {
         <div className="overflow-x-auto rounded-[8px] border border-[#e8ded6]"><table className="w-full text-[11px]"><thead className="bg-[#f1f5f9]"><tr><th className="p-3 text-left">Description</th><th className="p-3 text-right">Amount Received</th></tr></thead><tbody><tr><td className="p-3 font-semibold">{receipt.description}</td><td className="p-3 text-right font-bold">{paymentReceiptMoney(receipt.amount, receipt.currency)}</td></tr></tbody></table></div>
         <div className="grid gap-3 sm:grid-cols-2"><ReceiptPanel title="Note" lines={[details.note]} /><ReceiptPanel title="Totals" lines={details.totals} /></div>
         <div className="py-3 text-right text-[11px]"><p className="font-semibold">For Ancient Trails</p><p className="mt-10">Authorized Signatory</p></div>
+        <p className="text-center text-[11px] text-secondary/65">This is a computer-generated document and does not require a physical signature.</p>
         <p className="text-center text-[10px] text-[#64748b]">Thank you for travelling with Ancient Trails.</p>
       </article>
     </> : null}

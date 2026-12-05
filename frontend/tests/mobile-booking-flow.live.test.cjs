@@ -134,16 +134,16 @@ test("phone booking uses short steps, preserves details, and keeps the total and
     await advanceBookingTo(evaluate,waitFor,2);
     assert.match(await evaluate("document.querySelector('input[name=\"tour-accommodation\"]:checked').closest('label').innerText"),/Single Occupancy/,"Back preserves the selected room");
     await evaluate("[...document.querySelectorAll('input[name=\"tour-accommodation\"]')].find(input=>input.closest('label').innerText.includes('Twin Sharing')).click()");
-    await advanceBookingTo(evaluate,waitFor,3);
+    await advanceBookingTo(evaluate,waitFor,2);
     assert.equal(await evaluate(visibleStage(0)),false,"Sign-in is not repeated in the details step");
     await evaluate(`${dock}.querySelector('button').click()`);
-    assert.equal(await evaluate(visibleStage(3)),true,"Incomplete details cannot skip to payment");
+    assert.equal(await evaluate(visibleStage(2)),true,"Incomplete details cannot skip to payment");
     await fill("Lead Traveller address","Fixture street");
     await fill("Booking emergency contact name","Emergency Fixture");
     await fill("Booking emergency contact mobile number","8000000000");
     await waitFor("!document.querySelector('[data-booking-terms]').disabled","valid booking details");
     await evaluate("[...document.querySelectorAll('nav[aria-label=\"Booking steps\"] button')].find(button=>button.textContent==='Back').click()");
-    await advanceBookingTo(evaluate,waitFor,3);
+    await advanceBookingTo(evaluate,waitFor,2);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Lead Traveller address\"]').value"),"Fixture street","Back preserves entered details");
     const lastField = await evaluate(`(() => {
       const input=document.querySelector('[aria-label="Booking emergency contact mobile number"]');input.scrollIntoView({block:'center',behavior:'instant'});

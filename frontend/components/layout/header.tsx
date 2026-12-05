@@ -1095,7 +1095,7 @@ export function ToursMegaMenu({
               )}
               style={megaTextRevealStyle(isOpen, baseDelay + 380)}
             >
-              And more +
+              More +
               <span className="mt-2 h-px w-8 bg-primary" />
             </Link>
           </div>

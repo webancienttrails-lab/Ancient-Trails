@@ -1,5 +1,5 @@
 import { apiBaseUrl, apiRequest } from "@/lib/api";
-import { getNextBookableDeparture } from "./tour-departures";
+import { getNextBookableDeparture, getTravelCalendarDate, getVisibleTourDepartures } from "./tour-departures";
 
 export type PublicTour = {
   id: string;
@@ -29,6 +29,8 @@ export type PublicTour = {
   bannerImage: string;
   galleryImages: string[];
   video: string;
+  travelRouteVideo?: string;
+  exCity?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -281,6 +283,7 @@ export type PublicMegaMenuContent = {
 };
 
 export type HomeTourCard = {
+  departureDate?: string | null;
   date: string;
   destinationId: string;
   duration: string;
@@ -692,7 +695,7 @@ function formatTravelDate(value: string | null): string {
     return "Coming Soon";
   }
 
-  const date = new Date(value);
+  const date = getTravelCalendarDate(value);
 
   if (Number.isNaN(date.getTime())) {
     return "Coming Soon";
@@ -924,8 +927,14 @@ export async function listPublicTours(destinationId = "") {
   return apiRequest<{ tours: PublicTour[] }>(`/api/tours${query}`);
 }
 
-export async function listPublicTourDepartures() {
-  return apiRequest<{ departures: PublicTourDeparture[] }>("/api/tours/departures");
+export async function listPublicTourDepartures(tourId?: string) {
+  const query = tourId ? `?tourId=${encodeURIComponent(tourId)}` : "";
+  // Reload bypasses the shared API cache as well as stale browser responses.
+  const response = await apiRequest<{ departures: PublicTourDeparture[] }>(`/api/tours/departures${query}`, { cache: "reload" });
+  return { ...response, data: { ...response.data,
+    departures: getVisibleTourDepartures(response.data.departures)
+      .filter(departure => !tourId || departure.tourId === tourId),
+  } };
 }
 
 export async function listPublicTourItineraries(tourId = "") {
@@ -1002,6 +1011,7 @@ export function buildUpcomingTourCards(
         if (!departure) return [];
 
         return [{
+          departureDate: departure.departureDate,
           date: formatTravelDate(departure.departureDate),
           destinationId:
             departure.destinationId || getPrimaryTourDestinationId(tour),
@@ -1039,6 +1049,7 @@ export function buildUpcomingTourCards(
       }
 
       return [{
+        departureDate: departure.departureDate,
         date: formatTravelDate(departure.departureDate),
         destinationId: departure.destinationId || getPrimaryTourDestinationId(tour),
         duration: tour.durationDn || createDurationFromDates(departure),

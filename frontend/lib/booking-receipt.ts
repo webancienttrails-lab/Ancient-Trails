@@ -80,6 +80,14 @@ export async function createBookingPaymentReceiptPdf(booking: BookingConfirmatio
     }
     y += 9;
   }
+  for (let page = 1; page <= pdf.getNumberOfPages(); page++) {
+    pdf.setPage(page);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(45, 45, 45);
+    pdf.text("This is a computer-generated document and does not require a physical signature.",
+      pdf.internal.pageSize.getWidth() / 2, pdf.internal.pageSize.getHeight() - 24, { align: "center" });
+  }
   return pdf;
 }
 

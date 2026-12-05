@@ -1,10 +1,12 @@
 "use client";
 import type { TravelCatalogue } from "@/lib/travel-page-data";
+import { useLiveDepartures } from "@/lib/use-live-departures";
 
 import Image from "next/image";
 import heritageHeaderBanner from "@/public/home assets/Heritage Banner.webp";
 import {
   getBookableDepartures,
+  getTravelCalendarDate,
   getNextBookableDeparture,
   getDepartureSeatsLeft,
   getDepartureTotalSeats,
@@ -188,7 +190,7 @@ function formatDate(value: string | null) {
     return "Coming Soon";
   }
 
-  const date = new Date(value);
+  const date = getTravelCalendarDate(value);
 
   if (Number.isNaN(date.getTime())) {
     return "Coming Soon";
@@ -227,7 +229,7 @@ function formatOrdinalDate(value: string | null) {
     return "Coming Soon";
   }
 
-  const date = new Date(value);
+  const date = getTravelCalendarDate(value);
 
   if (Number.isNaN(date.getTime())) {
     return "Coming Soon";
@@ -244,7 +246,7 @@ function getMonthValue(value: string | null) {
     return "";
   }
 
-  const date = new Date(value);
+  const date = getTravelCalendarDate(value);
 
   if (Number.isNaN(date.getTime())) {
     return "";
@@ -609,46 +611,6 @@ function createTourTypeFilterOptions(items: TourListItem[]) {
   });
 }
 
-function createFallbackDepartures(): PublicTourDeparture[] {
-  return fallbackUpcomingTours.map((tour, index) => {
-    const departureDate = new Date(tour.date);
-    const days = parseDurationDays(tour.duration) || 6;
-    const returnDate = new Date(departureDate);
-    returnDate.setDate(departureDate.getDate() + days - 1);
-    const price = [24999, 35500, 42500, 38999, 52999, 58499][index] || 34999;
-
-    return {
-      id: `fallback-departure-${tour.tourId}`,
-      departureId: `${tour.tourId}-DEP-1`,
-      tourId: tour.tourId,
-      destinationId: tour.destinationId,
-      departureDate: Number.isNaN(departureDate.getTime())
-        ? null
-        : departureDate.toISOString(),
-      returnDate: Number.isNaN(returnDate.getTime())
-        ? null
-        : returnDate.toISOString(),
-      seatsAvailable: [18, 12, 9, 22, 14, 8][index] || 10,
-      priceAdult: price,
-      priceExtraBed: price,
-      priceChildWithoutExtraBed: price,
-      singleOccupancy: price,
-      depositType: "fixed",
-      depositValue: 0,
-      depositAppliesTo: "per_person",
-      balanceDueDaysBefore: 0,
-      earlyBirdOffer: null,
-      bookingDeadline: Number.isNaN(departureDate.getTime())
-        ? null
-        : departureDate.toISOString(),
-      status: "scheduled",
-      childPricingRules: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-  });
-}
-
 function buildTourItems(
   tours: PublicTour[],
   departures: PublicTourDeparture[],
@@ -786,11 +748,10 @@ export function ToursListingPage({
 }) {
   const toast = useToast();
   const fallbackTours = useMemo(() => createFallbackTours(), []);
-  const fallbackDepartures = useMemo(() => createFallbackDepartures(), []);
   const fallbackDestinations = useMemo(() => createFallbackDestinations(), []);
   const [tours, setTours] = useState<PublicTour[]>(initialData?.tours ?? fallbackTours);
   const [departures, setDepartures] =
-    useState<PublicTourDeparture[]>(initialData?.departures ?? fallbackDepartures);
+    useLiveDepartures(initialData?.departures);
   const [destinations, setDestinations] =
     useState<PublicDestination[]>(initialData?.destinations ?? fallbackDestinations);
   const [experts, setExperts] = useState<PublicExpert[]>(initialData?.experts ?? []);
@@ -869,7 +830,7 @@ export function ToursListingPage({
     return () => {
       isMounted = false;
     };
-  }, [initialData]);
+  }, [initialData, setDepartures]);
 
   useEffect(() => {
     const syncWishlist = () => {

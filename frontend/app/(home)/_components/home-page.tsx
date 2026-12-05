@@ -11,6 +11,7 @@ import type {
   HomeTourCard,
 } from "@/lib/home-travel";
 import { AboutSection } from "./about-section";
+import { AssociatedWithSection } from "./associated-with-section";
 import { CustomisedToursSection } from "./customised-tours-section";
 import { EgyptExperiencesSection } from "./egypt-experiences-section";
 import { FaqSection } from "./faq-section";
@@ -102,6 +103,7 @@ export function HomePage({
       <SpecialisedToursSection />
 
       <FaqSection />
+      <AssociatedWithSection />
       <RecentBlogPosts posts={recentPosts} />
     </main>
   );

@@ -111,7 +111,7 @@ test("booking announces every error and links to invalid fields across traveller
     await navigateBookingTour(client,evaluate,waitFor,origin+"/tours/enigmatic-khajuraho");
     await waitFor("document.body?.innerText.includes('40,000')","tour");
     await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Book Now').click()");
-    if (width < 1024) await advanceBookingTo(evaluate,waitFor,3);
+    await advanceBookingTo(evaluate,waitFor,2);
     await waitFor("Boolean(document.querySelector('[aria-label=\"Lead Traveller first name\"]:not(:disabled)'))","editable details");
     assert.equal(await evaluate("document.querySelector('[data-booking-traveller-fields]').getAttribute('aria-disabled')"),"false");
     assert.equal(await evaluate("Boolean(document.querySelector('[data-booking-group-details-note]'))"),false,"A single traveller has no group-details reminder");

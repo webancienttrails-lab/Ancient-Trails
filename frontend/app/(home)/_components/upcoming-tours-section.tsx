@@ -11,6 +11,8 @@ import {
   type HomeTourCard,
 } from "@/lib/home-travel";
 import { getTourHref } from "@/lib/routes";
+import { getTravelDay } from "@/lib/tour-departures";
+import { subscribeToDepartureRefresh } from "@/lib/use-live-departures";
 import { TextReveal } from "./reveal-on-view";
 
 type TourCardProps = {
@@ -136,10 +138,14 @@ export function UpcomingToursSection({ initialTours }: { initialTours?: HomeTour
   const [adminTours, setAdminTours] = useState<HomeTourCard[]>(initialTours ?? []);
 
   useEffect(() => {
-    if (initialTours) return;
     let isMounted = true;
+    let loading = false;
 
     async function loadTours() {
+      setAdminTours(current => current.filter(tour => tour.date === "Coming Soon" ||
+        (tour.departureDate && getTravelDay(tour.departureDate) >= getTravelDay(new Date()))));
+      if (loading) return;
+      loading = true;
       try {
         const tours = await getHomeUpcomingTours();
 
@@ -150,17 +156,21 @@ export function UpcomingToursSection({ initialTours }: { initialTours?: HomeTour
         if (isMounted) {
           setAdminTours([]);
         }
+      } finally {
+        loading = false;
       }
     }
 
-    loadTours();
+    const stop = subscribeToDepartureRefresh(() => { void loadTours(); });
 
     return () => {
       isMounted = false;
+      stop();
     };
   }, [initialTours]);
 
-  const tours = adminTours.slice(0, 6);
+  const tours = adminTours.filter(tour => tour.date === "Coming Soon" ||
+    (tour.departureDate && getTravelDay(tour.departureDate) >= getTravelDay(new Date()))).slice(0, 6);
 
   if (tours.length === 0) {
     return null;

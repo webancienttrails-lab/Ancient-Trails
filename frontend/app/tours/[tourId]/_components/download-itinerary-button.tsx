@@ -2,20 +2,26 @@
 
 import { fetchSiteLogoUrl } from "@/lib/site-logo";
 import { addContainedPdfImage } from "@/lib/pdf-image";
+import { getBookableDepartures } from "@/lib/tour-departures";
+import {
+  defaultSiteContactSettings,
+  getContactCallDisplay,
+  getContactEmailDisplay,
+  getPublicSiteSettings,
+} from "@/lib/site-settings";
 import { createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   CalendarDays,
-  Check,
   Download,
   MapPin,
   Route,
-  X,
   type LucideIcon,
 } from "lucide-react";
 
 import {
   getHomeMediaUrl,
+  listPublicTourDepartures,
   type PublicDestination,
   type PublicExpert,
   type PublicTour,
@@ -53,6 +59,7 @@ const numberFormatter = new Intl.NumberFormat("en-IN", {
 });
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
   day: "2-digit",
   month: "short",
   year: "numeric",
@@ -85,22 +92,26 @@ const TOUR_ICON_PATHS = {
 
 export function DownloadItineraryButton(props: DownloadItineraryButtonProps) {
   const [isDownloadingItinerary, setIsDownloadingItinerary] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
 
   async function handleDownloadItinerary() {
     if (isDownloadingItinerary) return;
 
     setIsDownloadingItinerary(true);
+    setDownloadError("");
 
     try {
       await downloadTourItineraryPdf(props);
     } catch (error) {
       console.error("Unable to download itinerary PDF", error);
+      setDownloadError("Unable to verify current tour details. Please try downloading again.");
     } finally {
       setIsDownloadingItinerary(false);
     }
   }
 
   return (
+    <>
     <button
       type="button"
       onClick={handleDownloadItinerary}
@@ -110,6 +121,8 @@ export function DownloadItineraryButton(props: DownloadItineraryButtonProps) {
       <Download className="size-4" />
       {isDownloadingItinerary ? "Preparing itinerary..." : "Download Itinerary"}
     </button>
+    {downloadError ? <p role="alert" className="w-full text-sm text-red-600">{downloadError}</p> : null}
+    </>
   );
 }
 
@@ -173,21 +186,6 @@ function getDifficultyLabel(tour: PublicTour) {
   return tour.difficulty || "Moderate";
 }
 
-function getDateValue(value: string | null | undefined) {
-  if (!value) return 0;
-  const timestamp = new Date(value).getTime();
-  return Number.isNaN(timestamp) ? 0 : timestamp;
-}
-
-function sortDeparturesByDate(departures: PublicTourDeparture[]) {
-  return departures
-    .slice()
-    .sort(
-      (left, right) =>
-        getDateValue(left.departureDate) - getDateValue(right.departureDate)
-    );
-}
-
 function getExpertRole(expert: PublicExpert) {
   return expert.expertiseTags[0] || expert.qualifications[0] || "Heritage Specialist";
 }
@@ -214,7 +212,7 @@ function getTourExclusions(tour: PublicTour) {
   return tour.exclusions.length > 0
     ? tour.exclusions
     : [
-        "Airfare, visa and travel insurance unless specifically mentioned",
+        "Flight / Train Charges, visa and travel insurance unless specifically mentioned",
         "Personal expenses and optional activities",
         "Meals not mentioned in the itinerary",
         "Tips, porterage and camera charges",
@@ -580,6 +578,10 @@ function getTourGallerySources(
 async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
 
   const { jsPDF } = await import("jspdf");
+  // Verify dates against the backend at download time; never trust stale page props.
+  const liveDepartures = await listPublicTourDepartures(payload.tour.tourId);
+  const siteSettings = await getPublicSiteSettings().catch(() => null);
+  const siteContact = siteSettings?.data.settings.contact ?? defaultSiteContactSettings;
 
   const doc = new jsPDF({
     unit: "pt",
@@ -701,8 +703,6 @@ async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
   const pdfIcons = {
     bed: "",
     calendar: "",
-    check: "",
-    cross: "",
     expert: "",
     hotel: "",
     meals: "",
@@ -760,11 +760,25 @@ async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
   const drawSightseeingIcon = (x: number, y: number) =>
     drawPdfIcon(pdfIcons.sightseeing, x, y, 28);
 
-  const drawCheckIcon = (x: number, y: number) =>
-    drawPdfIcon(pdfIcons.check, x, y, 10, colors.primary);
+  const drawCheckIcon = (x: number, y: number) => {
+    doc.saveGraphicsState();
+    doc.setDrawColor("#2FAA5D");
+    doc.setLineWidth(1.2);
+    doc.setLineCap("round");
+    doc.line(x + 2, y + 5, x + 4, y + 7);
+    doc.line(x + 4, y + 7, x + 8, y + 3);
+    doc.restoreGraphicsState();
+  };
 
-  const drawCrossIcon = (x: number, y: number) =>
-    drawPdfIcon(pdfIcons.cross, x, y, 10, colors.accent);
+  const drawCrossIcon = (x: number, y: number) => {
+    doc.saveGraphicsState();
+    doc.setDrawColor("#DC2626");
+    doc.setLineWidth(1.2);
+    doc.setLineCap("round");
+    doc.line(x + 2, y + 2, x + 8, y + 8);
+    doc.line(x + 8, y + 2, x + 2, y + 8);
+    doc.restoreGraphicsState();
+  };
 
   const drawInnerHeader = (title?: string) => {
     doc.setFillColor(colors.cream);
@@ -909,8 +923,6 @@ async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
     walkIcon,
     stateIcon,
     placesIcon,
-    checkIcon,
-    crossIcon,
   ] = await Promise.all([
     renderLucideIconDataUrl(CalendarDays, { color: colors.secondary }),
     renderLucideIconDataUrl(MapPin, { color: colors.secondary }),
@@ -960,15 +972,11 @@ async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
       maxWidth: 256,
       preserveTransparency: true,
     }),
-    renderLucideIconDataUrl(Check, { color: colors.primary, strokeWidth: 2.2 }),
-    renderLucideIconDataUrl(X, { color: colors.accent, strokeWidth: 2.1 }),
   ]);
 
   Object.assign(pdfIcons, {
     bed: bedIcon,
     calendar: calendarIcon,
-    check: checkIcon,
-    cross: crossIcon,
     expert: expertIcon,
     hotel: hotelIcon,
     meals: mealsIcon,
@@ -982,7 +990,8 @@ async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
   });
 
   const stateNames = getTourStates(payload.destinations);
-  const sortedDepartures = sortDeparturesByDate(payload.departures);
+  const sortedDepartures = getBookableDepartures(liveDepartures.data.departures
+    .filter(departure => departure.tourId === payload.tour.tourId));
   const highlights = getTourHighlights(payload.itineraryDays);
   const adultPrices = sortedDepartures
     .map((departure) => departure.priceAdult)
@@ -997,8 +1006,8 @@ async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
   doc.rect(0, 0, pageWidth, pageHeight, "F");
 
   setSemiBold(8.8, colors.secondary);
-  doc.text("Call Us: +91 70286 67777", 26, 42);
-  doc.text("Mail Us: holidays@ancienttrails.in", 26, 61);
+  doc.text(`Call Us: ${getContactCallDisplay(siteContact)}`, 26, 42);
+  doc.text(`Mail Us: ${getContactEmailDisplay(siteContact)}`, 26, 61);
   setBody(7.2, colors.textMuted);
   doc.text("History. Culture. Journeys with context.", 26, 81);
 
@@ -1198,27 +1207,11 @@ async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
   doc.text(descriptionLines, margin, y);
   y += descriptionLines.length * 13 + 18;
 
-  const priceCardWidth = 218;
-  const overviewGap = 12;
-  const detailCardWidth = contentWidth - priceCardWidth - overviewGap;
   const cardTop = y;
 
   const departureDateText = sortedDepartures.length
     ? formatDate(sortedDepartures[0].departureDate) + " onwards"
     : "Coming Soon";
-
-  const priceSummaryRows: Array<[string, string]> = [
-    ["From", formatCurrency(brochurePrice) + " / person"],
-    ["GST", (payload.gstPercentage || 0) + "% additional"],
-  ];
-
-  const priceCardHeight = drawSummaryCard(
-    "Tour Price",
-    priceSummaryRows,
-    margin,
-    cardTop,
-    priceCardWidth
-  );
 
   const detailCardHeight = drawSummaryCard(
     "Tour Highlights",
@@ -1234,12 +1227,12 @@ async function downloadTourItineraryPdf(payload: DownloadItineraryButtonProps) {
           : "Please enquire",
       ],
     ],
-    margin + priceCardWidth + overviewGap,
+    margin,
     cardTop,
-    detailCardWidth
+    contentWidth
   );
 
-  y += Math.max(priceCardHeight, detailCardHeight) + 18;
+  y += detailCardHeight + 18;
 
   if (highlights.length) {
     const colGap = 18;

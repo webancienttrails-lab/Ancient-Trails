@@ -109,7 +109,7 @@ test("offline booking requires confirmation and duplicate confirmation sends one
     await waitFor("document.body?.innerText.includes('40,000')","tour data");
     await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Book Now')?.click()");
     await waitFor("Boolean(document.querySelector('input[name=\"tour-accommodation\"]:checked'))","booking panel");
-    if (width < 1024) await advanceBookingTo(evaluate,waitFor,3);
+    await advanceBookingTo(evaluate,waitFor,2);
     for (const [label,value] of [["Lead Traveller address","Fixture street"],["Booking emergency contact name","Emergency Fixture"],["Booking emergency contact mobile number","8000000000"]]) {
       await evaluate(`(() => {
         const input=document.querySelector('[aria-label="${label}"]');

@@ -25,7 +25,7 @@ export function TourPriceNote({
   const rate = gstPercentage ?? savedGst;
   return (
     <p className={cn("mt-1 font-sans text-[12px] font-medium leading-snug text-secondary/72", className)}>
-      + {rate === null ? "" : `${rate}% `}GST{airfareExtra ? ", airfare extra" : ""}
+      + {rate === null ? "" : `${rate}% `}GST{airfareExtra ? ", Flight / Train Charges extra" : ""}
     </p>
   );
 }

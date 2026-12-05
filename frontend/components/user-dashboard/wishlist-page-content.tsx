@@ -34,6 +34,8 @@ import {
   type PublicTourDeparture,
 } from "@/lib/home-travel";
 import { getTourHref } from "@/lib/routes";
+import { getNextBookableDeparture } from "@/lib/tour-departures";
+import { useLiveDepartures } from "@/lib/use-live-departures";
 import {
   listenForWishlistChanges,
   normalizeWishlistTourId,
@@ -66,6 +68,7 @@ const currencyFormatter = new Intl.NumberFormat("en-IN", {
 });
 
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
   day: "2-digit",
   month: "short",
   year: "numeric",
@@ -100,16 +103,6 @@ function parseDurationDays(duration: string) {
   const days = numericMatch ? Number(numericMatch[1]) : 0;
 
   return Number.isFinite(days) && days > 0 ? days : 0;
-}
-
-function getDateValue(value: string | null) {
-  if (!value) {
-    return 0;
-  }
-
-  const timestamp = new Date(value).getTime();
-
-  return Number.isNaN(timestamp) ? 0 : timestamp;
 }
 
 function formatDate(value: string | null) {
@@ -170,25 +163,7 @@ function getLowestPrice(departures: PublicTourDeparture[]) {
 }
 
 function getNextDeparture(departures: PublicTourDeparture[]) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  return (
-    departures
-      .filter(
-        (departure) => getDateValue(departure.departureDate) >= today.getTime()
-      )
-      .sort(
-        (left, right) =>
-          getDateValue(left.departureDate) - getDateValue(right.departureDate)
-      )[0] ||
-    departures
-      .slice()
-      .sort(
-        (left, right) =>
-          getDateValue(left.departureDate) - getDateValue(right.departureDate)
-      )[0]
-  );
+  return getNextBookableDeparture(departures);
 }
 
 function buildDeparturesByTourId(departures: PublicTourDeparture[]) {
@@ -278,7 +253,7 @@ function buildSnapshotDisplay(
     durationLabel: item.snapshot.durationLabel || "Duration soon",
     href: item.snapshot.href || "/tours",
     image: item.snapshot.image || fallbackImages[0],
-    nextDepartureLabel: item.snapshot.nextDepartureLabel || "Coming Soon",
+    nextDepartureLabel: "Coming Soon",
     priceLabel: item.snapshot.priceLabel || "Price on request",
     savedAt: item.savedAt,
     title: item.snapshot.title,
@@ -475,7 +450,7 @@ export function WishlistPageContent() {
   const toast = useToast();
   const [wishlistItems, setWishlistItems] = useState<WishlistTourItem[]>([]);
   const [tours, setTours] = useState<PublicTour[]>([]);
-  const [departures, setDepartures] = useState<PublicTourDeparture[]>([]);
+  const [departures, setDepartures] = useLiveDepartures();
   const [destinations, setDestinations] = useState<PublicDestination[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -547,7 +522,7 @@ export function WishlistPageContent() {
     return () => {
       isMounted = false;
     };
-  }, [wishlistIdsKey]);
+  }, [wishlistIdsKey, setDepartures]);
 
   const wishlistTours = useMemo(() => {
     const tourById = new Map(

@@ -98,7 +98,7 @@ test("booking preview shows entered details and requires terms before payment at
     await waitFor("document.body?.innerText.includes('40,000') && Boolean(document.querySelector('[data-mobile-booking-launcher]'))", "live tour");
     await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Book Now')?.click()");
     await waitFor("Boolean(document.querySelector('input[name=\"tour-accommodation\"]:checked'))", "opened booking panel");
-    if (width < 1024) await advanceBookingTo(evaluate, waitFor, 3);
+    await advanceBookingTo(evaluate, waitFor, 2);
     // Fill the remaining booking details locally using the verified fixture profile.
     for (const [label,value] of [
       ["Lead Traveller address","Fixture address"],

@@ -26,12 +26,15 @@ exports.installBookingFixture = async (client, normalizeDeparture = false) => {
   await client.send("Page.addScriptToEvaluateOnNewDocument", { source: "(() => {" + source.replace("NORMALIZE_DEPARTURE", String(normalizeDeparture)) + "})();" });
 };
 exports.advanceBookingTo = async (evaluate, waitFor, target) => {
-  const stage = () => evaluate("Number(document.querySelector('nav[aria-label=\"Booking steps\"] [aria-current=\"step\"] span')?.textContent)");
+  const stageExpression = "Number(document.querySelector('nav[aria-label=\"Booking steps\"] [aria-current=\"step\"]')?.dataset.bookingProgressStage)";
+  const stage = () => evaluate(stageExpression);
+  const continueButton = "[...document.querySelectorAll('[data-booking-continue]:not(:disabled)')].find(button => button.getClientRects().length > 0)";
   while (await stage() < target) {
     const current = await stage();
-    await waitFor("Boolean(document.querySelector('[data-mobile-booking-bar] button:not(:disabled)'))", "enabled Continue");
-    await evaluate("document.querySelector('[data-mobile-booking-bar] button').click()");
-    await waitFor("Number(document.querySelector('nav[aria-label=\"Booking steps\"] [aria-current=\"step\"] span')?.textContent) === " + (current + 1), "booking step " + (current + 1));
+    await waitFor("Boolean(" + continueButton + ")", "enabled Continue");
+    await evaluate(continueButton + ".click()");
+    const next = current === 2 ? 4 : current + 1;
+    await waitFor(stageExpression + " === " + next, "booking step " + next);
   }
 };
 exports.navigateBookingTour = async (client, evaluate, waitFor, url) => {

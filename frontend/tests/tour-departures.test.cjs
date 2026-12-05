@@ -145,3 +145,90 @@ test("five scheduled tours include a real coming-soon tour as the sixth card wit
   assert.equal(cards[5].date, "Coming Soon");
   assert.equal(selector.getNextBookableDeparture([comingSoon], now), undefined);
 });
+
+test("public display rejects invalid and past dates, including in-progress trips, but retains undated coming-soon records", () => {
+  const soon = departure("soon", null, { status: "coming_soon", returnDate: null });
+  const inProgress = departure("started", "2026-10-21", { returnDate: "2026-10-29" });
+  const invalid = departure("bad-return", "2026-10-23", { returnDate: "2026-10-22" });
+  const missingId = departure("", next.departureDate);
+  const legacy = departure("fallback-departure-generated", next.departureDate);
+  assert.deepEqual(selector.getVisibleTourDepartures([old, inProgress, invalid, missingId, legacy, next, soon], now), [next, soon]);
+});
+
+test("India calendar dates remain consistent for midnight offsets and UTC dates", () => {
+  assert.equal(selector.getTravelDay("2026-12-05T18:30:00Z"), "2026-12-06");
+  const calendarDate = selector.getTravelCalendarDate("2026-12-06T00:00:00+05:30");
+  assert.equal(calendarDate.getFullYear(), 2026);
+  assert.equal(calendarDate.getMonth(), 11);
+  assert.equal(calendarDate.getDate(), 6);
+  assert.ok(Number.isNaN(selector.getTravelCalendarDate("invalid").getTime()));
+});
+
+test("public API requests bypass cached dates and reject expired or unrelated rows in responses", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: now.getTime() });
+  const { listPublicTourDepartures } = load("../lib/home-travel.ts", {
+    "./tour-departures": selector,
+    "@/lib/api": { apiRequest: async (endpoint, options) => {
+      assert.equal(endpoint, "/api/tours/departures?tourId=ELLORA");
+      assert.equal(options.cache, "reload");
+      return { data: { departures: [old, next, { ...later, tourId: "OTHER" }] } };
+    } },
+  });
+  assert.deepEqual((await listPublicTourDepartures("ELLORA")).data.departures, [next]);
+});
+
+test("open pages refresh at India midnight, on focus and on visibility, and clean up timers", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: Date.parse("2026-12-05T18:29:59Z") });
+  const oldWindow = global.window;
+  const oldDocument = global.document;
+  const listeners = new Map();
+  const events = { addEventListener: (name, callback) => listeners.set(name, callback),
+    removeEventListener: name => listeners.delete(name) };
+  global.window = { ...events };
+  global.document = { ...events, visibilityState: "visible" };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+  const { subscribeToDepartureRefresh } = load("../lib/use-live-departures.ts", {
+    "./tour-departures": selector, "./home-travel": {},
+  });
+  const today = departure("today", "2026-12-05T00:00:00+05:30");
+  let calls = 0;
+  let visible;
+  const stop = subscribeToDepartureRefresh(() => {
+    calls += 1;
+    visible = selector.getVisibleTourDepartures([today]);
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(visible, [today]);
+  t.mock.timers.tick(1000);
+  assert.equal(calls, 2);
+  assert.deepEqual(visible, []);
+  global.document.visibilityState = "hidden";
+  t.mock.timers.tick(60000);
+  assert.equal(calls, 2);
+  global.document.visibilityState = "visible";
+  listeners.get("focus")();
+  listeners.get("visibilitychange")();
+  assert.equal(calls, 4);
+  stop();
+  t.mock.timers.tick(86400000);
+  assert.equal(calls, 4);
+  assert.equal(listeners.size, 0);
+});
+
+test("wishlist dates use current bookable departures and never reuse a saved date label", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: now.getTime() });
+  const filename = path.resolve(__dirname, "../components/user-dashboard/wishlist-page-content.tsx");
+  const ast = ts.createSourceFile(filename, fs.readFileSync(filename, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const names = ["getNextDeparture", "buildSnapshotDisplay"];
+  const source = ast.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
+    .map(node => node.getText(ast)).join("\n");
+  const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  const helpers = new Function("getNextBookableDeparture", "fallbackImages", compiled + "\nreturn {getNextDeparture, buildSnapshotDisplay};")(
+    selector.getNextBookableDeparture, ["fallback.webp"]);
+  assert.equal(helpers.getNextDeparture([old]), undefined);
+  assert.equal(helpers.getNextDeparture([old, later, next]), next);
+  const saved = helpers.buildSnapshotDisplay({ tourId: "ELLORA", savedAt: "2026-09-01",
+    snapshot: { title: "Ellora", nextDepartureLabel: "05 Sep 2026" } });
+  assert.equal(saved.nextDepartureLabel, "Coming Soon");
+  assert.equal(saved.title, "Ellora");
+});

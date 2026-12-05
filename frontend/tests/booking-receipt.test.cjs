@@ -66,6 +66,8 @@ test('advance receipt is a real PDF containing the recorded payment and outstand
   assert.match(contents, /30 Oct 2026/);
   assert.match(contents, /pay_fixture/);
   assert.match(contents, /not a tax invoice/);
+  assert.match(contents, /This is a computer-generated document and does not require a physical signature\./);
+  assert.equal(pdf.getNumberOfPages(), 1);
   assert.match(contents, /%%EOF/);
 });
 
@@ -74,6 +76,24 @@ test('full-payment PDF does not use the advance receipt title', async () => {
   assert.match(pdf.output(), /Payment Receipt/);
   assert.doesNotMatch(pdf.output(), /Advance Payment Receipt/);
   assert.match(pdf.output(), /Outstanding balance: INR 0/);
+});
+
+test('fallback invoice keeps the signature note in the footer on each existing page', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../components/user-dashboard/user-booking-detail-page.tsx'), 'utf8');
+  const parsed = ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const helpers = parsed.statements.filter(node => ts.isFunctionDeclaration(node) &&
+    ['escapePdfText', 'wrapPdfLine', 'buildSimplePdf'].includes(node.name?.text)).map(node => node.getText(parsed)).join('\n');
+  const exported = {};
+  vm.runInNewContext(ts.transpileModule(helpers + '\nexports.build = buildSimplePdf;', {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+  }).outputText, { exports: exported, TextEncoder, Blob });
+  for (const [lineCount, pageCount] of [[1, 1], [40, 1], [41, 2], [80, 2]]) {
+    const blob = exported.build(Array.from({ length: lineCount }, (_, i) => 'Invoice line ' + i));
+    const pdf = await blob.text();
+    assert.match(pdf, new RegExp('/Count ' + pageCount + '\\b'));
+    assert.equal(pdf.split('This is a computer-generated document and does not require a physical signature.').length - 1, pageCount);
+    assert.equal(pdf.split('48 28 Td').length - 1, pageCount);
+  }
 });
 
 function receiptComponent() {

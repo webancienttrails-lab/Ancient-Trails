@@ -14,10 +14,16 @@ export type BookingFieldIssue = {
 export function bookingFieldId(travellerId: string, field: string) {
   return `booking-${travellerId}-${field.replace(/\s+/g, "-")}`;
 }
-export const bookingStages = ["Sign in", "Date & guests", "Room", "Your details", "Review & pay"] as const;
+export const bookingStages = [
+  { stage: 0, label: "Sign in" },
+  { stage: 1, label: "Date & travellers" },
+  { stage: 2, label: "Occupancy & details" },
+  { stage: 4, label: "Review & pay" },
+] as const;
 type BookingFlow = {
   stage: BookingStage;
   onStageChange: (stage: BookingStage) => void;
+  onContinue: () => void;
   onAuthReadyChange: (ready: boolean) => void;
   onExit: () => void;
   errors: BookingFieldIssue[];
@@ -62,27 +68,29 @@ export function BookingErrorSummary() {
 
 export function BookingProgress() {
   const { stage, onStageChange, onExit } = useBookingFlow();
+  const activeIndex = bookingStages.findIndex(item => item.stage === (stage === 3 ? 2 : stage));
   return (
-    <nav aria-label="Booking steps" className="lg:hidden">
-      <ol className="mb-3 grid grid-cols-5 gap-1">
-        {bookingStages.map((label, index) => (
+    <nav aria-label="Booking steps">
+      <ol className="mb-3 grid grid-cols-4 gap-1">
+        {bookingStages.map(({ label, stage: targetStage }, index) => (
           <li key={label}>
             <button
               type="button"
-              aria-current={stage === index ? "step" : undefined}
-              disabled={index > stage}
-              onClick={() => onStageChange(index as BookingStage)}
-              className={cn("h-full w-full rounded-[6px] border px-1 py-2 font-sans text-[10px] font-semibold leading-tight disabled:opacity-45", stage === index ? "border-primary bg-primary/5 text-brand-text" : "border-border text-secondary")}
+              data-booking-progress-stage={targetStage}
+              aria-current={activeIndex === index ? "step" : undefined}
+              disabled={index > activeIndex}
+              onClick={() => onStageChange(targetStage)}
+              className={cn("h-full w-full rounded-[6px] border px-1 py-2 font-sans text-[10px] font-semibold leading-tight disabled:opacity-45 sm:text-[12px]", activeIndex === index ? "border-primary bg-primary/5 text-brand-text" : "border-border text-secondary")}
             >
-              <span className="sr-only">{index}</span>{label}
+              <span className="sr-only">{index + 1}</span>{label}
             </button>
           </li>
         ))}
       </ol>
       <div className="mb-3 flex items-center justify-between gap-3 font-sans text-[13px]">
-        <span role="status" aria-live="polite">Step {stage} of 4: {bookingStages[stage]}</span>
+        <span role="status" aria-live="polite">Step {activeIndex + 1} of 4: {bookingStages[activeIndex]?.label}</span>
         {stage > 0
-          ? <button type="button" onClick={() => onStageChange((stage - 1) as BookingStage)} className="font-semibold text-button-outline underline underline-offset-4">Back</button>
+          ? <button type="button" onClick={() => onStageChange(bookingStages[Math.max(0, activeIndex - 1)].stage)} className="font-semibold text-button-outline underline underline-offset-4">Back</button>
           : <button type="button" onClick={onExit} className="font-semibold text-button-outline underline underline-offset-4">View tour</button>}
       </div>
     </nav>

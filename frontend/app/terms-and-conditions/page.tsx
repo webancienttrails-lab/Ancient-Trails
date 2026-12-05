@@ -209,7 +209,7 @@ export default async function TermsAndConditionsPage() {
                 </div>
                 <NumberedList
                   items={[
-                    "Non-refundable airfare and applicable airline charges will be borne by the customer. Refunds, where applicable, will be paid by cheque within seven working days after receipt of the cancellation request.",
+                    "Non-refundable Flight / Train Charges and applicable airline charges will be borne by the customer. Refunds, where applicable, will be paid by cheque within seven working days after receipt of the cancellation request.",
                     "Cancellation charges exclude GST. GST charged on tours is non-refundable.",
                     "Insurance claims must be made directly with the insurance company according to its policy.",
                     "Visa rejection, or failure to receive visa information from the consulate, may be treated as a deemed cancellation and the applicable charges will apply.",
@@ -307,9 +307,9 @@ export default async function TermsAndConditionsPage() {
                     "Tickets are generally booked in a group and sent to guests by email.",
                     "Names must match passports or identity documents. Ancient Trails is not liable for name-change fees or denial of boarding due to mismatch.",
                     "Airline prices, routes and schedules are controlled by the airline. Any increase or change is the guest's responsibility.",
-                    "Last-minute airfare differences, class upgrades, special seats and additional airline services are payable by the guest.",
+                    "Last-minute Flight / Train Charges differences, class upgrades, special seats and additional airline services are payable by the guest.",
                     "Guests who skip included air travel must join at the specified place and time. The tour will not be held for a delayed or absent guest.",
-                    "Airfare refunds and cancellations are governed by the airline policy.",
+                    "Flight / Train Charges refunds and cancellations are governed by the airline policy.",
                     "Ancient Trails may offer alternative schedules when airlines change their schedules and is not responsible for airline delays, cancellations, routing changes, overbooking, baggage loss or service quality.",
                   ]}
                 />

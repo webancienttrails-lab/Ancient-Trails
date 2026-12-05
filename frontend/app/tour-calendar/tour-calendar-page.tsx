@@ -1,8 +1,11 @@
 "use client";
 import type { CalendarPageData } from "@/lib/travel-page-data";
+import { useLiveDepartures } from "@/lib/use-live-departures";
 
 import {
   getBookableDepartures,
+  getTravelCalendarDate,
+  getTravelDay,
   getNextBookableDeparture,
   getDepartureTotalSeats as getDepartureCapacity,
   getDepartureFilledSeats as getFilledSeats,
@@ -28,6 +31,7 @@ import {
   Sprout,
   UserRoundCheck,
   Users,
+  Utensils,
   type LucideIcon,
 } from "lucide-react";
 
@@ -144,7 +148,7 @@ function getDateKey(value: string | Date | null) {
     return "";
   }
 
-  const date = typeof value === "string" ? new Date(value) : value;
+  const date = typeof value === "string" ? getTravelCalendarDate(value) : value;
 
   if (Number.isNaN(date.getTime())) {
     return "";
@@ -168,23 +172,23 @@ function getMonthDate(monthKey: string) {
 }
 
 function getTodayKey() {
-  return getDateKey(new Date());
+  return getTravelDay(new Date());
 }
 
 function getCalendarYearOptions(
   departures: EnrichedDeparture[],
-  festivals: PublicTourCalendarFestival[]
+  festivals: PublicTourCalendarFestival[],
+  visibleYear: number
 ) {
   const currentYear = new Date().getFullYear();
   const years = new Set<number>([
-    currentYear - 1,
-    currentYear,
-    currentYear + 1,
+    currentYear + 10,
+    visibleYear,
   ]);
 
   departures.forEach(({ departure }) => {
     const date = departure.departureDate
-      ? new Date(departure.departureDate)
+      ? getTravelCalendarDate(departure.departureDate)
       : null;
 
     if (date && !Number.isNaN(date.getTime())) {
@@ -199,7 +203,12 @@ function getCalendarYearOptions(
     }
   });
 
-  return Array.from(years).sort((left, right) => left - right);
+  const lastYear = Math.max(currentYear, ...years);
+
+  return Array.from(
+    { length: lastYear - currentYear + 1 },
+    (_item, index) => currentYear + index
+  );
 }
 
 function getDestinationOptions(departures: EnrichedDeparture[]) {
@@ -275,7 +284,7 @@ function formatOrdinalDate(value: string | null) {
     return "Coming Soon";
   }
 
-  const date = new Date(value);
+  const date = getTravelCalendarDate(value);
 
   if (Number.isNaN(date.getTime())) {
     return "Coming Soon";
@@ -324,7 +333,7 @@ function getDateValue(value: string | null) {
 }
 
 function isUpcomingDeparture(departure: PublicTourDeparture) {
-  return getDateValue(departure.departureDate) >= startOfDay(new Date()).getTime();
+  return getBookableDepartures([departure]).length > 0;
 }
 
 function matchesDepartureSelection(
@@ -354,7 +363,7 @@ function getUpcomingDepartureMonth(
     .map((item) => item.departure));
 
   return nextDeparture?.departureDate
-    ? startOfMonth(new Date(nextDeparture.departureDate))
+    ? startOfMonth(getTravelCalendarDate(nextDeparture.departureDate))
     : startOfMonth(new Date());
 }
 
@@ -676,9 +685,13 @@ export function TourCalendarPage({
   initialDestinationQuery?: string;
   initialTourQuery?: string;
 }) {
-  const [enrichedDepartures, setEnrichedDepartures] =
-    useState<EnrichedDeparture[]>(() => initialData ? buildEnrichedDepartures(initialData.tours, initialData.departures, initialData.destinations, initialData.experts) : []);
+  const [calendarTours, setCalendarTours] = useState<PublicTour[]>(initialData?.tours ?? []);
+  const [calendarDestinations, setCalendarDestinations] = useState<PublicDestination[]>(initialData?.destinations ?? []);
+  const [departures, setDepartures] = useLiveDepartures(initialData?.departures);
   const [experts, setExperts] = useState<PublicExpert[]>(initialData?.experts ?? []);
+  const enrichedDepartures = useMemo(() => buildEnrichedDepartures(
+    calendarTours, departures, calendarDestinations, experts
+  ), [calendarTours, departures, calendarDestinations, experts]);
   const [festivals, setFestivals] = useState<PublicTourCalendarFestival[]>(initialData?.calendar?.festivals ?? []);
   const [selectedTourId, setSelectedTourId] = useState(() =>
     resolveTourFilter(initialTourQuery, initialData?.tours ?? [])
@@ -688,9 +701,10 @@ export function TourCalendarPage({
   );
   const [selectedDateKey, setSelectedDateKey] = useState(() => getTodayKey());
   const [isDateFilterActive, setIsDateFilterActive] = useState(false);
+  const [isMonthFilterActive, setIsMonthFilterActive] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>("price-low");
   const [visibleMonth, setVisibleMonth] = useState(() =>
-    getUpcomingDepartureMonth(enrichedDepartures, selectedDestinationId, selectedTourId)
+    startOfMonth(new Date())
   );
   const [isLoading, setIsLoading] = useState(!initialData);
   const [loadError, setLoadError] = useState("");
@@ -747,19 +761,16 @@ export function TourCalendarPage({
               ? expertsResponse.data.experts
               : []
           );
-          setEnrichedDepartures(sourceDepartures);
+          setCalendarTours(nextTours);
+          setCalendarDestinations(nextDestinations);
+          setDepartures(departuresResponse.data.departures);
           setFestivals(tourCalendarResponse?.data.tourCalendar.festivals || []);
           setSelectedTourId(nextSelectedTourId);
           setSelectedDestinationId(nextSelectedDestinationId);
           setSelectedDateKey(getTodayKey());
           setIsDateFilterActive(false);
-          setVisibleMonth(
-            getUpcomingDepartureMonth(
-              sourceDepartures,
-              nextSelectedDestinationId,
-              nextSelectedTourId
-            )
-          );
+          setIsMonthFilterActive(false);
+          setVisibleMonth(startOfMonth(new Date()));
         }
       } catch {
         if (isMounted) {
@@ -778,19 +789,14 @@ export function TourCalendarPage({
 
           setLoadError("Live tour calendar is temporarily unavailable.");
           setExperts([]);
-          setEnrichedDepartures(fallbackDepartures);
+          setDepartures([]);
           setFestivals([]);
           setSelectedTourId(nextSelectedTourId);
           setSelectedDestinationId(nextSelectedDestinationId);
           setSelectedDateKey(getTodayKey());
           setIsDateFilterActive(false);
-          setVisibleMonth(
-            getUpcomingDepartureMonth(
-              fallbackDepartures,
-              nextSelectedDestinationId,
-              nextSelectedTourId
-            )
-          );
+          setIsMonthFilterActive(false);
+          setVisibleMonth(startOfMonth(new Date()));
         }
       } finally {
         if (isMounted) {
@@ -804,7 +810,7 @@ export function TourCalendarPage({
     return () => {
       isMounted = false;
     };
-  }, [initialDestinationQuery, initialTourQuery, initialData]);
+  }, [initialDestinationQuery, initialTourQuery, initialData, setDepartures]);
 
   const calendarFilteredDepartures = useMemo(() => {
     return enrichedDepartures.filter((item) =>
@@ -847,15 +853,22 @@ export function TourCalendarPage({
     [enrichedDepartures]
   );
   const calendarYearOptions = useMemo(
-    () => getCalendarYearOptions(enrichedDepartures, festivals),
-    [enrichedDepartures, festivals]
+    () => getCalendarYearOptions(enrichedDepartures, festivals, visibleMonth.getFullYear()),
+    [enrichedDepartures, festivals, visibleMonth]
   );
   const visibleMonthFestivals = useMemo(
     () => getVisibleMonthFestivals(festivals, visibleMonth),
     [festivals, visibleMonth]
   );
+  const visibleMonthDepartures = useMemo(() => {
+    const monthKey = getDateKey(visibleMonth).slice(0, 7);
+
+    return sortedCalendarFilteredDepartures.filter(({ departure }) =>
+      getDateKey(departure.departureDate).startsWith(monthKey)
+    );
+  }, [sortedCalendarFilteredDepartures, visibleMonth]);
   const selectedDateDepartures = selectedDateKey
-    ? sortedCalendarFilteredDepartures.filter(
+    ? visibleMonthDepartures.filter(
       ({ departure }) =>
         getDateKey(departure.departureDate) === selectedDateKey
     )
@@ -863,12 +876,15 @@ export function TourCalendarPage({
   const visibleDepartures =
     isDateFilterActive
       ? selectedDateDepartures
-      : sortedCalendarFilteredDepartures;
+      : isMonthFilterActive
+        ? visibleMonthDepartures
+        : sortedCalendarFilteredDepartures;
   const visibleExperts = getUniqueExperts(calendarFilteredDepartures, experts);
 
   function clearDateSelection() {
     setSelectedDateKey(getTodayKey());
     setIsDateFilterActive(false);
+    setIsMonthFilterActive(false);
   }
 
   function selectDate(key: string) {
@@ -887,11 +903,13 @@ export function TourCalendarPage({
       new Date(year, monthIndex, 1)
     );
     clearDateSelection();
+    setIsMonthFilterActive(true);
   }
 
   function selectVisibleYear(year: number) {
     setVisibleMonth(new Date(year, visibleMonth.getMonth(), 1));
     clearDateSelection();
+    setIsMonthFilterActive(true);
   }
 
   return (
@@ -906,6 +924,7 @@ export function TourCalendarPage({
           festivalsByDate={festivalsByDate}
           festivals={visibleMonthFestivals}
           isDateFilterActive={isDateFilterActive}
+          isMonthFilterActive={isMonthFilterActive}
           selectedDateKey={selectedDateKey}
           visibleMonth={visibleMonth}
           onMonthChange={selectVisibleMonth}
@@ -967,6 +986,7 @@ function CalendarPanel({
   festivalsByDate,
   festivals,
   isDateFilterActive,
+  isMonthFilterActive,
   selectedDateKey,
   visibleMonth,
   onMonthChange,
@@ -980,6 +1000,7 @@ function CalendarPanel({
   festivalsByDate: Record<string, PublicTourCalendarFestival[]>;
   festivals: PublicTourCalendarFestival[];
   isDateFilterActive: boolean;
+  isMonthFilterActive: boolean;
   selectedDateKey: string;
   visibleMonth: Date;
   onMonthChange: (monthIndex: number, year?: number) => void;
@@ -997,7 +1018,7 @@ function CalendarPanel({
             Filter by Date
           </h2>
 
-          {isDateFilterActive ? (
+          {isDateFilterActive || isMonthFilterActive ? (
             <button
               type="button"
               onClick={onClearDate}
@@ -1095,6 +1116,11 @@ function CalendarPanel({
           ))}
           {calendarDays.map((day) => {
             const key = getDateKey(day.date);
+
+            if (!day.isCurrentMonth) {
+              return <span key={key} aria-hidden="true" />;
+            }
+
             const dayDepartures = departuresByDate[key] || [];
             const dayFestivals = festivalsByDate[key] || [];
             const hasDepartures = dayDepartures.length > 0;
@@ -1112,7 +1138,7 @@ function CalendarPanel({
                 aria-pressed={isSelected}
                 className={cn(
                   "relative mx-auto grid size-8 place-items-center rounded-full border border-transparent font-sans text-[12px] font-semibold leading-none transition-all disabled:cursor-default focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary sm:size-10 sm:text-[13px]",
-                  day.isCurrentMonth ? "text-button-outline" : "text-button-outline",
+                  "text-button-outline",
                   hasDepartures &&
                   "bg-primary text-white text-white",
                   hasFestivals &&
@@ -1360,6 +1386,7 @@ function DepartureCard({ index, item }: { index: number; item: EnrichedDeparture
   const filledPercent = getFilledSeatPercent(item.departure);
   const tourIncludes = [
     { icon: BedDouble, label: "Accommodation" },
+    { icon: Utensils, label: "Meals" },
     { icon: Camera, label: "Sightseeing" },
     { icon: UserRoundCheck, label: "Expert guide" },
     { icon: Bus, label: "Local transport" },
@@ -1412,7 +1439,7 @@ function DepartureCard({ index, item }: { index: number; item: EnrichedDeparture
             </Link>
           </h3>
 
-          <time className="mt-2 block font-sans text-[15px] font-medium leading-none text-brand-text sm:text-[16px]">
+          <time className="mt-2 block font-sans text-[15px] font-medium leading-none text-secondary sm:text-[16px]">
             {formatOrdinalDate(item.departure.departureDate)}
           </time>
 
@@ -1473,13 +1500,13 @@ function DepartureCard({ index, item }: { index: number; item: EnrichedDeparture
 
           <Link prefetch={false}
             href={getTourHref(item.tour)}
-            aria-label={`Book Now ${item.tour.tourName}`}
+            aria-label={`Know More about ${item.tour.tourName}`}
             className={buttonVariants({
               className:
                 "mt-auto h-9 w-full justify-center gap-3 px-4 text-[13px] font-normal hover:border-primary hover:bg-white hover:text-brand-text hover:shadow-none xl:justify-between",
             })}
           >
-            Book Now
+            Know More
             <ButtonArrow className="h-2.5 w-5 brightness-0 invert group-hover/button:brightness-100 group-hover/button:invert-0" />
           </Link>
         </div>
@@ -1502,7 +1529,7 @@ function DepartureSeatProgress({
   return (
     <div className="w-full min-w-0 max-w-none">
       <p className="flex items-center justify-between gap-2 font-sans text-[12px] font-semibold leading-none text-secondary/60">
-        <span className="font-bold text-brand-text">
+        <span className={cn("font-bold", seatsLeft > 0 ? "text-[#237a43]" : "text-[#b53625]")}>
           {seatsLeft > 0 ? `${seatsLeft} seats left` : "Seats full"}
         </span>
         <span>{filled}/{capacity}</span>

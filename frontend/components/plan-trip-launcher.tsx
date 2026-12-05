@@ -35,6 +35,8 @@ import {
   type PublicTourDeparture,
 } from "@/lib/home-travel";
 import { getToursHref } from "@/lib/routes";
+import { getTravelCalendarDate } from "@/lib/tour-departures";
+import { useLiveDepartures } from "@/lib/use-live-departures";
 import { cn } from "@/lib/utils";
 
 type PlannerTour = Pick<
@@ -127,20 +129,6 @@ function createFallbackTours(): PlannerTour[] {
   }));
 }
 
-function createFallbackDepartures(): PlannerDeparture[] {
-  return fallbackUpcomingTours.map((tour) => {
-    const departureDate = new Date(tour.date);
-
-    return {
-      departureDate: Number.isNaN(departureDate.getTime())
-        ? null
-        : departureDate.toISOString(),
-      destinationId: tour.destinationId,
-      tourId: tour.tourId,
-    };
-  });
-}
-
 function normalizeText(value: string) {
   return value.trim().toLowerCase();
 }
@@ -200,7 +188,7 @@ function getMonthValue(value: string | null) {
     return "";
   }
 
-  const date = new Date(value);
+  const date = getTravelCalendarDate(value);
 
   if (Number.isNaN(date.getTime())) {
     return "";
@@ -397,9 +385,7 @@ export function PlanTripLauncher() {
   const [childCount, setChildCount] = useState(0);
   const [tours, setTours] = useState<PlannerTour[]>(() => createFallbackTours());
   const [destinations, setDestinations] = useState<PlannerDestination[]>([]);
-  const [departures, setDepartures] = useState<PlannerDeparture[]>(() =>
-    createFallbackDepartures()
-  );
+  const [departures, setDepartures] = useLiveDepartures();
   const launcherRef = useRef<HTMLDivElement>(null);
   const inlineLauncherRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -510,7 +496,7 @@ export function PlanTripLauncher() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [setDepartures]);
 
   const selectedMonthIsAvailable =
     !selectedMonth ||
@@ -1011,9 +997,7 @@ export function PlanTripInline({
   );
   const [tours, setTours] = useState<PlannerTour[]>(() => createFallbackTours());
   const [destinations, setDestinations] = useState<PlannerDestination[]>([]);
-  const [departures, setDepartures] = useState<PlannerDeparture[]>(() =>
-    createFallbackDepartures()
-  );
+  const [departures, setDepartures] = useLiveDepartures();
   const plannerRef = useRef<HTMLDivElement>(null);
 
   const destinationById = useMemo(
@@ -1089,7 +1073,7 @@ export function PlanTripInline({
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [setDepartures]);
 
   useEffect(() => {
     if (!activeField) {

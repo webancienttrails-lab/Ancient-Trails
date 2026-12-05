@@ -9,11 +9,12 @@ const { jsPDF } = require("jspdf");
 const source = fs.readFileSync(path.join(__dirname, "../lib/payment-receipt-document.ts"), "utf8");
 const exported = {};
 const texts = [];
+const placements = [];
 class Pdf extends jsPDF {
   constructor(options) {
     super(options);
     const draw = this.text.bind(this);
-    this.text = (value, ...args) => { texts.push(String(value)); return draw(value, ...args); };
+    this.text = (value, ...args) => { texts.push(String(value)); placements.push({ value: String(value), x: args[0], y: args[1] }); return draw(value, ...args); };
   }
 }
 vm.runInNewContext(ts.transpileModule(source, {
@@ -39,6 +40,7 @@ test("receipt details use the selected payment and show the company GSTIN", () =
 
 test("advance receipt PDF includes its amount and transaction without claiming full payment", async () => {
   texts.length = 0;
+  placements.length = 0;
   const pdf = await exported.createTravellerPaymentReceiptPdf(booking, receipt, contact);
   assert.ok(pdf.output("arraybuffer").byteLength > 1000);
   const content = texts.join("\n");
@@ -47,4 +49,10 @@ test("advance receipt PDF includes its amount and transaction without claiming f
   assert.match(content, /INR 100\.25/);
   assert.match(content, /pay_advance/);
   assert.doesNotMatch(content, /FULLY PAID/);
+  const note = placements.filter(line => line.value === "This is a computer-generated document and does not require a physical signature.");
+  assert.equal(note.length, 1);
+  assert.ok(note[0].y > placements.find(line => line.value === "Authorized Signatory").y + 10);
+  assert.ok(note[0].y < pdf.internal.pageSize.getHeight() - 30);
+  assert.ok(pdf.getTextWidth(note[0].value) < pdf.internal.pageSize.getWidth() - 60);
+  assert.equal(pdf.getNumberOfPages(), 1);
 });
