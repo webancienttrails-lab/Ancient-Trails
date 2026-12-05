@@ -3,9 +3,22 @@ import { getAdminSession } from "@/lib/admin-auth";
 
 export const reportPeriods = [{ days: 30, label: "Last 30 days" }, { days: 90, label: "Last 90 days" }, { days: 180, label: "Last 6 months" }, { days: 365, label: "Last 12 months" }] as const;
 export type ReportDays = typeof reportPeriods[number]["days"];
+export function currentReportMonth() {
+  const parts = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", timeZone: "Asia/Kolkata" }).formatToParts(new Date());
+  return `${parts.find(part => part.type === "year")!.value}-${parts.find(part => part.type === "month")!.value}`;
+}
+export function getReportMonths(earliest?: string) {
+  const [year, month] = currentReportMonth().split("-").map(Number);
+  const first = earliest ? new Date(earliest) : undefined;
+  const count = first && Number.isFinite(first.getTime()) ? Math.max(36, (year - first.getUTCFullYear()) * 12 + month - first.getUTCMonth()) : 36;
+  return Array.from({ length: Math.min(count, 2400) }, (_, index) => {
+    const date = new Date(Date.UTC(year, month - 1 - index, 1));
+    return { value: date.toISOString().slice(0, 7), label: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(date) };
+  });
+}
 export type ReportMetric = { value: number; previous: number; change: number | null };
 export type AdminReport = {
-  days: ReportDays; generatedAt: string; currency: "INR";
+  days: ReportDays; month?: string; generatedAt: string; currency: "INR";
   period: { start: string; end: string; previousStart: string };
   metrics: Record<"revenue" | "bookings" | "openEnquiries" | "travellers", ReportMetric>;
   trend: Array<{ label: string; start: string; end: string; bookings: number; revenue: number }>;
@@ -20,10 +33,10 @@ export type AdminReportInvoice = {
   tcs: number; withTax: number; fare: number; total: number; remark: string;
 };
 
-export async function getAdminReport(days: ReportDays, signal?: AbortSignal) {
+export async function getAdminReport(days: ReportDays | string, signal?: AbortSignal) {
   const session = getAdminSession();
   if (!session?.sessionId) throw new ApiError(401, "Please sign in to continue");
-  return apiRequest<AdminReport>(`/api/admin/dashboard/reports?days=${days}`, { headers: { "X-Session-Id": session.sessionId }, signal });
+  return apiRequest<AdminReport>(`/api/admin/dashboard/reports?${typeof days === "string" ? "month" : "days"}=${encodeURIComponent(days)}`, { headers: { "X-Session-Id": session.sessionId }, signal });
 }
 
 export async function getAdminReportInvoices(signal?: AbortSignal) {

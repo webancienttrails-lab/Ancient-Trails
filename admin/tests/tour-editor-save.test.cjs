@@ -26,6 +26,7 @@ for (const kind of ["Tour", "Departure", "Itinerary"]) {
         const resultKey = kind === "Itinerary" ? "itinerary" : name;
         const apiName = kind === "Tour" ? "Tour" : `Tour${kind}`;
         const state = {
+          isCustomise: false,
           routeState: { mode: routed ? mode : null },
           [`${name}SheetMode`]: mode,
           [`${name}Form`]: { tourId: "TOUR1" },

@@ -271,7 +271,7 @@ function createKeyLandmarkPayload(destinationForm: DestinationFormState) {
 
 function destinationToForm(destination: AdminDestination): DestinationFormState {
   return {
-    pageContent: destination.pageContent || {},
+    pageContent: { ...destination.pageContent, closingQuote: destination.pageContent?.closingQuote ?? destination.fact ?? "" },
     destinationId: destination.destinationId,
     destinationName: destination.destinationName,
     destinationType: destination.destinationType,
@@ -573,7 +573,7 @@ function DestinationsPageContent() {
 
         if (routeState.mode === "add") {
           setSelectedDestination(null);
-          setDestinationForm(emptyDestinationForm);
+          setDestinationForm({ ...emptyDestinationForm, destinationId: destinationsResult.value.data.nextDestinationId });
           setUploadingKeyLandmarkImageIndex(null);
           setDestinationSheetMode("add");
         } else if (routeState.mode) {
@@ -616,13 +616,14 @@ function DestinationsPageContent() {
   }, [routeState, toast]);
 
   const filteredDestinations = useMemo(() => {
+    const sortedDestinations = [...destinations].sort((left, right) => left.destinationId.localeCompare(right.destinationId, "en", { numeric: true }));
     const query = searchQuery.trim().toLowerCase();
 
     if (!query) {
-      return destinations;
+      return sortedDestinations;
     }
 
-    return destinations.filter((destination) =>
+    return sortedDestinations.filter((destination) =>
       [
         destination.destinationId,
         destination.destinationName,
@@ -669,6 +670,7 @@ function DestinationsPageContent() {
     field: K,
     value: DestinationFormState[K]
   ) {
+    if (field === "destinationId") return;
     setDestinationForm((currentForm) => ({
       ...currentForm,
       [field]: value,
@@ -1675,14 +1677,10 @@ function DestinationFormDialog({
           <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto px-7 py-6 sm:grid-cols-2">
           <FormField label="Destination ID" required>
             <input
-              required
-              readOnly={isReadOnly}
+              readOnly
               value={form.destinationId}
-              onChange={(event) =>
-                onUpdate("destinationId", event.target.value)
-              }
                 className={inputClassName}
-              placeholder="AT-RAJ-001"
+              placeholder="Assigned automatically on save"
             />
           </FormField>
 
@@ -1856,16 +1854,6 @@ function DestinationFormDialog({
               }
                 className={textareaClassName}
               placeholder="A concise public-facing destination summary."
-            />
-          </FormField>
-
-            <FormField className="sm:col-span-2" label="Quote / Fact">
-            <textarea
-              readOnly={isReadOnly}
-              value={form.fact}
-              onChange={(event) => onUpdate("fact", event.target.value)}
-                className={textareaClassName}
-                placeholder="A short quote or destination fact for the public page."
             />
           </FormField>
 

@@ -47,7 +47,7 @@ export function AdminBankTransferPage({ bookingId }: { bookingId: string }) {
         ].map(([label,value]) => <div key={label} className="rounded-sm border border-border bg-white p-4"><p className="text-xs text-foreground/55">{label}</p><strong className="mt-1 block break-words">{value}</strong></div>)}</div>
         {data.outstandingAmount > 0 && !["cancelled","expired"].includes(data.booking.bookingStatus) ? <section className="space-y-3 rounded-sm border border-border bg-white p-5">
           <h2 className="font-semibold">Generate / Update Bank Details</h2>
-          <p className="text-xs leading-relaxed text-foreground/65">Amounts use the saved booking total and outstanding balance. Add airfare or other charges through the existing booking controls first. Reconcile and close bank identifiers before changing prices or switching payment methods.</p>
+          <p className="text-xs leading-relaxed text-foreground/65">Amounts use the saved booking total and outstanding balance. Add Flight / Train Charges or other charges through the existing booking controls first. Reconcile and close bank identifiers before changing prices or switching payment methods.</p>
           <div className="flex flex-wrap items-center gap-3">
             <select aria-label="Bank transfer payment purpose" value={purpose} disabled={busy} onChange={event=>setPurpose(event.target.value as typeof purpose)} className="h-10 rounded-sm border border-border bg-white px-3 text-sm">
               <option value="advance">Advance</option><option value="full">Full outstanding</option><option value="partial">Partial payment</option><option value="final">Final payment</option><option value="additional">Additional charges already on booking</option>

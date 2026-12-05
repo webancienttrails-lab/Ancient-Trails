@@ -10,7 +10,7 @@ import { listAdminTourDepartures, type AdminTour, type AdminTourDeparture } from
 import "./group-enquiry-form.css";
 
 type GuestCounts = { adults: number; children: number; infants: number };
-const groupEnquirySources: EnquiryPayload["source"][] = ["Website", "Contact Form", "Email", "Phone Call"];
+const groupEnquirySources: EnquiryPayload["source"][] = ["Website", "Contact Form", "Email", "Phone Call", "Newspaper", "Social Media", "Referral"];
 
 const guestTypes = [
   { key: "adults", label: "Adult", age: "Above 12 years", minimum: 1 },
@@ -24,6 +24,8 @@ export function createGroupEnquiryPayload(data: FormData, tour: AdminTour, count
     name: read("name"),
     email: read("email"),
     phone: read("phone"),
+    countryCode: read("countryCode") || "+91",
+    referredBy: read("referredBy"),
     gender: read("gender"),
     tourId: tour.id,
     tourName: tour.tourName,
@@ -46,6 +48,7 @@ export function GroupEnquiryForm({ tours, onClose, onSubmit }: {
   onSubmit: (event: FormEvent<HTMLFormElement>, payload: EnquiryPayload) => Promise<void>;
 }) {
   const [selectedTourId, setSelectedTourId] = useState("");
+  const [source, setSource] = useState<EnquiryPayload["source"]>("Website");
   const [counts, setCounts] = useState<GuestCounts>({ adults: 1, children: 0, infants: 0 });
   const [departures, setDepartures] = useState<AdminTourDeparture[]>([]);
   const [isLoadingDates, setIsLoadingDates] = useState(true);
@@ -105,9 +108,10 @@ export function GroupEnquiryForm({ tours, onClose, onSubmit }: {
                   {tours.map((tour) => <option key={tour.id} value={tour.id}>{tour.tourName} ({tour.tourId})</option>)}
                 </select>
               </Field>
-              <Field label="Your Name *"><input required name="name" maxLength={160} placeholder="Your Name" /></Field>
+              <Field label="Full Name *"><input required name="name" maxLength={160} placeholder="Full Name" /></Field>
               <Field label="Email address *"><input required type="email" name="email" maxLength={254} placeholder="Email address" /></Field>
               <Field label="Phone Number *"><input required type="tel" name="phone" maxLength={24} placeholder="Phone Number" /></Field>
+              <Field label="Country Code *"><input required name="countryCode" defaultValue="+91" pattern="\+[1-9][0-9]{0,2}" maxLength={4} placeholder="+91" /></Field>
               <Field label="Gender">
                 <select name="gender" defaultValue="">
                   <option value="">Select gender (optional)</option>
@@ -140,10 +144,11 @@ export function GroupEnquiryForm({ tours, onClose, onSubmit }: {
                 </select>
               </Field>
               <Field label="Source">
-                <select name="source" defaultValue="Website">
+                <select name="source" value={source} onChange={event => setSource(event.target.value as typeof source)}>
                   {groupEnquirySources.map((source) => <option key={source} value={source}>{source}</option>)}
                 </select>
               </Field>
+              {source === "Referral" ? <Field label="Whose Reference *"><input required name="referredBy" maxLength={160} /></Field> : null}
             </div>
             {datesError ? <p role="alert" className="mt-3 text-sm text-red-700">{datesError}</p> : null}
           </div>

@@ -35,6 +35,8 @@ export type AdminTour = {
   bannerImage: string;
   galleryImages: string[];
   video: string;
+  travelRouteVideo?: string;
+  exCity?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -81,6 +83,8 @@ export type TourPayload = {
   bannerImage: string;
   galleryImages: string[];
   video: string;
+  travelRouteVideo: string;
+  exCity: string;
 };
 
 type TourMediaUploadPayload = {
@@ -166,7 +170,7 @@ export type TourDeparturePayload = {
   departureDate: string | null;
   returnDate: string | null;
   totalSeats?: number;
-  seatsAvailable: number;
+  seatsAvailable?: number;
   priceAdult: number;
   priceExtraBed: number;
   priceChildWithoutExtraBed: number;
@@ -265,7 +269,7 @@ export function createAdminTourApi(scope: AdminTourScope) {
     method, headers: getAdminHeaders(), ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
   });
   return {
-    listAdminTours: () => request<{ tours: AdminTour[]; tourFormatOptions: string[]; tourTypeOptions: string[] }>(""),
+    listAdminTours: () => request<{ tours: AdminTour[]; tourFormatOptions: string[]; tourTypeOptions: string[]; nextTourId: string }>(""),
     createAdminTour: (payload: TourPayload) => request<{ tour: AdminTour }>("", "POST", payload),
     updateAdminTour: (id: string, payload: TourPayload) => request<{ tour: AdminTour }>(`/${id}`, "PATCH", payload),
     deleteAdminTour: (id: string) => request<{ tour: AdminTour }>(`/${id}`, "DELETE"),
@@ -284,6 +288,7 @@ export async function listAdminTours() {
     tours: AdminTour[];
     tourFormatOptions: string[];
     tourTypeOptions: string[];
+    nextTourId: string;
   }>(
     "/api/admin/tours",
     {

@@ -79,12 +79,12 @@ export function AddAdminUserDialog({ onClose, onCreated }: {
           </div>
           <label className="grid gap-1.5 text-xs font-semibold">Password
             <span className="relative block">
-              <input required type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={12} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} className={`${inputClass} w-full pr-11`} />
+              <input required type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} className={`${inputClass} w-full pr-11`} />
               <button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="absolute inset-y-0 right-2 grid w-8 place-items-center rounded-full text-foreground/55 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                 {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>
             </span>
-            <span className="font-normal text-foreground/60">Use at least 12 characters.</span>
+            <span className="font-normal text-foreground/60">Use at least 8 characters.</span>
           </label>
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-xs font-semibold">Dashboard Tab Access</legend>

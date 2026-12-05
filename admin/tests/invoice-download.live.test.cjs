@@ -18,7 +18,7 @@ function load(file) {
   return exports;
 }
 
-function invoiceFixture(receiptMode = false) {
+function invoiceFixture(receiptMode = false, discounted = false) {
   const file = fs.readFileSync(path.join(__dirname, "../app/bookings/invoice/page.tsx"), "utf8");
   const parsed = ts.createSourceFile("page.tsx", file, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const declarations = parsed.statements.filter((node) => !ts.isImportDeclaration(node)).map((node) => node.getText(parsed)).join("\n");
@@ -53,6 +53,12 @@ function invoiceFixture(receiptMode = false) {
     invoiceOverrides: { invoiceNumber: "EDITED-INV-001", "customer.name": "Edited Traveller" },
   };
   const receipt = receiptMode ? { id: "advance-1", receiptNumber: "AT-001-RCPT-1", amount: 100.25, paidAt: "2026-11-01T10:00:00Z", method: "Cash", currency: "INR", description: "Advance payment", transactionId: "payment-1", totalPaid: 100.25, balanceAfterPayment: 10399.75, bookingTotal: 10500 } : undefined;
+  if (discounted) Object.assign(booking, {
+    invoiceNumber: 'AT-INV-000001', invoiceOverrides: { ...booking.invoiceOverrides, invoiceNumber: 'AT-INV-000001' },
+    subtotal: 9000, gstAmount: 450, grandTotal: 9450,
+    invoiceDiscount: { type: 'percentage', value: 10, amount: 1000, originalSubtotal: 10000 },
+    invoiceBilling: { companyName: 'Fixture Company', gstin: '29AAPFU0939F1ZR', billingAddress: 'Bengaluru test address', state: 'Karnataka', stateCode: '29', placeOfSupply: 'Karnataka (29)', gstTreatment: 'inter_state' },
+  });
   const html = renderToStaticMarkup(React.createElement(fields.BookingInvoiceEditorContext.Provider, {
     value: { values: receiptMode ? {} : booking.invoiceOverrides, editing: false, disabled: false, onChange() {} },
   }, React.createElement(exported.sheet, { booking, receipt, destinationLabel: "Test destination" })));
@@ -85,10 +91,11 @@ async function connect(url) {
   };
 }
 
-for (const receiptMode of [false, true]) test(receiptMode ? "advance receipt exports independently with a compressed PDF" : "the actual invoice download handles Tailwind colours and preserves saved edits", { timeout: 120000 }, async (t) => {
+for (const mode of ['invoice', 'receipt', 'discount']) test(`actual ${mode} PDF exports with saved content`, { timeout: 120000 }, async (t) => {
+  const receiptMode = mode === 'receipt';
   const executable = [process.env.BROWSER_BIN, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/chromium"].filter(Boolean).find(fs.existsSync);
   assert.ok(executable, "Set BROWSER_BIN to Chrome/Chromium to run this browser test.");
-  const fixture = invoiceFixture(receiptMode);
+  const fixture = invoiceFixture(receiptMode, mode === 'discount');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ancient-trails-invoice-pdf-"));
   const browser = spawn(executable, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
   let launchError;
@@ -150,9 +157,10 @@ for (const receiptMode of [false, true]) test(receiptMode ? "advance receipt exp
   assert.deepEqual(result.alerts, [], result.errors.join("\n"));
   assert.ok(result.saved?.size > 1000, JSON.stringify(result));
   assert.equal(result.saved.signature, "%PDF-");
-  assert.equal(result.saved.filename, receiptMode ? "AT-001-RCPT-1-Ancient-Trails-Payment-Receipt.pdf" : "EDITED-INV-001-Ancient-Trails-Invoice.pdf");
+  assert.equal(result.saved.filename, receiptMode ? "AT-001-RCPT-1-Ancient-Trails-Payment-Receipt.pdf" : mode === 'discount' ? "AT-INV-000001-Ancient-Trails-Invoice.pdf" : "EDITED-INV-001-Ancient-Trails-Invoice.pdf");
   assert.equal(result.downloading, false);
   assert.equal(result.exporting, false);
+  assert.equal(result.text.split("This is a computer-generated document and does not require a physical signature.").length - 1, 1);
   if (receiptMode) {
     assert.match(result.text, /PAYMENT RECEIVED/);
     assert.match(result.text, /100\.25/);
@@ -160,4 +168,12 @@ for (const receiptMode of [false, true]) test(receiptMode ? "advance receipt exp
     t.diagnostic(`Receipt PDF size: ${result.saved.size} bytes`);
     assert.ok(result.saved.size <= 10 * 1024 * 1024);
   } else assert.match(result.text, /Edited Traveller/);
+  assert.doesNotMatch(result.text, /Excluding TCS/i);
+  if (mode === 'discount') {
+    assert.match(result.text, /AT-INV-000001/);
+    assert.match(result.text, /Discount/);
+    assert.match(result.text, /Fixture Company/);
+    assert.match(result.text, /IGST/);
+    assert.match(result.text, /9,450/);
+  }
 });

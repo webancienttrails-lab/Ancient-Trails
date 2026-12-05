@@ -11,8 +11,14 @@ export const BookingInvoiceEditorContext = createContext<{
 
 export function BookingInvoiceText({ field, children }: { field: string; children: string | number }) {
   const editor = useContext(BookingInvoiceEditorContext);
-  const value = editor.values[field] ?? String(children);
-  if (!editor.editing) return <span className="whitespace-pre-wrap">{value}</span>;
+  const calculated = /^(?:grandTotal$|value\.(?:Subtotal|Package_Total|Package_Subtotal|Discount|GST|CGST|SGST|IGST|TCS|Airfare|Air_|Additional_Airfare|Additional_Air_|Amount_Paid|Balance_Due|Refund_Due|Payment_Received|Booking_Total|Total_Received|Balance_Against)|item\.\d+\.(?:rate|amount|quantity)$)/.test(field);
+  const original = (calculated && editor.editing ? String(children) : editor.values[field] ?? String(children)).replace(/\s*\(excluding\s+tcs\)/ig, "").replace(/\bexcluding\s+tcs\b/ig, "");
+  const value = /^(?:label\.|heading\.|airfare\.|note\.|item\.\d+\.description$)/.test(field)
+    ? original.replace(/\bairfare(?:\s*\/\s*trainfare)?\b/ig, "Flight / Train Charges")
+      .replace(/\bair\s*\/\s*train\s+fare(?:\s+charges)?\b/ig, "Flight / Train Charges")
+      .replace(/\bair\s*\/\s*(?:train|flight)(?:\s+(?:fare(?:\s+charges)?|details))?\b/ig, "Flight / Train Details")
+    : original;
+  if (!editor.editing || calculated || field === "invoiceNumber") return <span className="whitespace-pre-wrap">{value}</span>;
   return <textarea
     aria-label={field.replace(/[.:-]/g, " ")}
     value={value}

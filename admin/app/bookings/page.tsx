@@ -49,7 +49,9 @@ import {
 import { useToast } from "@/components/ui/toast";
 
 import {
-  cancelAdminBooking,
+  cancelAdminBookingGuests,
+  getBookingGuests,
+  updateAdminGuestRefund,
   createAdminBookingPaymentLink,
   deleteAdminBooking,
   expireAdminBooking,
@@ -61,6 +63,8 @@ import {
   updateAdminBookingAirFlightCharges,
   type AdminBooking,
   type BookingCancellationPayload,
+  type GuestCancellationPayload,
+  type BookingRefundPayload,
   type BookingGuestDetails,
 } from "@/lib/bookings";
 
@@ -522,6 +526,7 @@ export default function BookingsPage() {
 
   const [travelDetails, setTravelDetails] = useState<{ booking: AdminBooking; kind: "hotel" | "flight" } | null>(null);
   const [cancellationBooking, setCancellationBooking] = useState<AdminBooking | null>(null);
+  const [guestListBooking, setGuestListBooking] = useState<AdminBooking | null>(null);
   const [cancellationRequestBooking, setCancellationRequestBooking] = useState<AdminBooking | null>(null);
   const [feedbackBooking, setFeedbackBooking] = useState<{ booking: AdminBooking; tourName: string } | null>(null);
 
@@ -834,7 +839,7 @@ export default function BookingsPage() {
     const amount = Number(airFlightChargeAmount);
 
     if (!airFlightChargeAmount.trim() || !Number.isSafeInteger(amount) || amount < 0 || amount > 1000000000) {
-      toast.error("Invalid amount", "Enter a valid Airfare/Trainfare charges amount.");
+      toast.error("Invalid amount", "Enter a valid Flight / Train Charges amount.");
       return;
     }
 
@@ -867,13 +872,13 @@ export default function BookingsPage() {
 
       if (response.data.finalPaymentUrl) {
         toast.success(
-          "Airfare/Trainfare charges added",
+          "Flight / Train Charges added",
           "Use Send to generate a secure Razorpay payment link."
         );
       } else {
         toast.success(
-          "Airfare/Trainfare charges added",
-          response.data.booking.airfareIncludedInTotal ? "Airfare is included in the booking total and has not been added again." : response.message || "Charges added to the remaining amount."
+          "Flight / Train Charges added",
+          response.data.booking.airfareIncludedInTotal ? "Flight / Train Charges is included in the booking total and has not been added again." : response.message || "Charges added to the remaining amount."
         );
       }
     } catch (error) {
@@ -916,7 +921,7 @@ export default function BookingsPage() {
         {
           additionalChargeAlreadyApplied: true,
           amount: amountRupees,
-          description: "Airfare/Trainfare charges payment",
+          description: "Flight / Train Charges payment",
           purpose: "additional",
         }
       );
@@ -996,18 +1001,15 @@ export default function BookingsPage() {
     setCancellationBooking(booking);
   }
 
-  async function submitBookingCancellation(payload: BookingCancellationPayload) {
+  async function submitBookingCancellation(payload: GuestCancellationPayload) {
     if (!cancellationBooking || pendingActionBookingId === cancellationBooking.id) return;
     const booking = cancellationBooking;
     setPendingActionBookingId(booking.id);
     try {
-      const response = await cancelAdminBooking(booking.id, payload);
+      const response = await cancelAdminBookingGuests(booking.id, payload);
       setBookings((current) => current.map((item) => item.id === booking.id ? response.data.booking : item));
       setCancellationBooking(null);
-      const availability = response.data.availability;
-      toast.success("Booking cancelled", availability.seatsAvailable === null
-        ? response.message
-        : `${availability.seatsReleased} seat(s) released. ${availability.seatsAvailable} seat(s) now available.`);
+      toast.success("Guest cancellation recorded", response.message);
     } catch (error) {
       toast.error("Booking not cancelled", getErrorMessage(error));
     } finally {
@@ -1015,7 +1017,7 @@ export default function BookingsPage() {
     }
   }
 
-  async function submitCancellationRequestRefund(payload: { refundPercentage: number; refundAmount: number; adminNote: string }) {
+  async function submitCancellationRequestRefund(payload: BookingRefundPayload) {
     if (!cancellationRequestBooking || pendingActionBookingId === cancellationRequestBooking.id) return;
     const booking = cancellationRequestBooking;
     setPendingActionBookingId(booking.id);
@@ -1079,6 +1081,8 @@ export default function BookingsPage() {
         onSubmit={submitBookingCancellation}
       />
     ) : null}
+    {guestListBooking ? <BookingGuestListDialog booking={bookings.find(item => item.id === guestListBooking.id) || guestListBooking}
+      onClose={() => setGuestListBooking(null)} onSaved={booking => setBookings(current => current.map(item => item.id === booking.id ? booking : item))} /> : null}
     <Dialog
       open={Boolean(airFlightDialogBooking)}
       onOpenChange={(open) => {
@@ -1097,21 +1101,21 @@ export default function BookingsPage() {
         >
           <DialogHeader className="border-b border-border bg-white px-5 py-6 sm:px-8">
             <DialogTitle className="font-heading text-[26px] font-bold leading-tight text-secondary">
-              Add Airfare/Trainfare charges
+              Add Flight / Train Charges
             </DialogTitle>
             <DialogDescription className="mt-1 break-words text-[14px] font-semibold leading-[1.45] text-primary">
               {airFlightDialogBooking
                 ? `${getBookingReference(airFlightDialogBooking)} - ${getGuestName(
                     airFlightDialogBooking.guestDetails[0]
                   )} - ${getGuestPhone(airFlightDialogBooking.guestDetails[0])}`
-                : "Update the booking Airfare/Trainfare charges."}
+                : "Update the booking Flight / Train Charges."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid min-w-0 gap-6 overflow-y-auto overflow-x-hidden px-5 py-6 sm:px-8">
             <label className="grid gap-2">
               <span className="text-[12px] font-bold uppercase tracking-[0.02em] text-foreground/55">
-                Airfare/Trainfare charges (inclusive of applicable taxes)
+                Flight / Train Charges (inclusive of applicable taxes)
               </span>
               <input
                 autoFocus
@@ -1133,7 +1137,7 @@ export default function BookingsPage() {
                 onChange={(event) => setAirfareIncludedInTotal(event.target.checked)}
                 className="mt-1 accent-primary"
               />
-              <span>Airfare is already included in the booking total. Record it separately without adding it again.</span>
+              <span>Flight / Train Charges is already included in the booking total. Record it separately without adding it again.</span>
             </label>
             {(airFlightDialogBooking?.airfareHistory || []).map((entry, index) => <p key={index} className="text-xs">
               {formatCurrency(entry.previousAmount)} to {formatCurrency(entry.amount)} | {entry.changedBy} | {new Date(entry.changedAt).toLocaleString()}{entry.includedInTotal === undefined ? "" : entry.includedInTotal ? " | Included in total" : " | Additional"}
@@ -1176,7 +1180,7 @@ export default function BookingsPage() {
                     {airFlightFinalPaymentUrl
                       ? `Send this link to ${getGuestPhone(
                           airFlightDialogBooking?.guestDetails[0]
-                        )} on WhatsApp for the Airfare/Trainfare charges payment.`
+                        )} on WhatsApp for the Flight / Train Charges payment.`
                       : "Generate a secure Razorpay payment link and send it by WhatsApp."}
                   </p>
                   <p className="mt-3 break-all rounded-[8px] border border-primary/15 bg-white px-3 py-2 text-[12px] font-semibold leading-relaxed text-foreground/65">
@@ -1213,8 +1217,8 @@ export default function BookingsPage() {
             ) : (
               <div className="rounded-[10px] border border-border bg-muted/15 px-4 py-3 text-[12px] font-semibold leading-[1.55] text-foreground/55">
                 {airfareIncludedInTotal
-                  ? "This airfare is already part of the booking total. It will not be added to the total or outstanding balance again."
-                  : "If this booking was already fully paid, saving Airfare/Trainfare charges will create a final payment link here. Otherwise, the charges are added to the existing remaining amount."}
+                  ? "This Flight / Train Charges is already part of the booking total. It will not be added to the total or outstanding balance again."
+                  : "If this booking was already fully paid, saving Flight / Train Charges will create a final payment link here. Otherwise, the charges are added to the existing remaining amount."}
               </div>
             )}
           </div>
@@ -1378,6 +1382,7 @@ export default function BookingsPage() {
             onView={
               openViewBookingPage
             }
+            onViewGuests={setGuestListBooking}
             onReviewCancellationRequest={setCancellationRequestBooking}
             onFeedback={openFeedbackDialog}
             totalCount={
@@ -1404,7 +1409,7 @@ function CancellationRequestReviewDialog({ booking, isSubmitting, onClose, onSub
   booking: AdminBooking;
   isSubmitting: boolean;
   onClose: () => void;
-  onSubmit: (payload: { refundPercentage: number; refundAmount: number; adminNote: string }) => Promise<void>;
+  onSubmit: (payload: BookingRefundPayload) => Promise<void>;
 }) {
   const request = booking.cancellationRequest!;
   const estimate = request.estimate;
@@ -1413,10 +1418,14 @@ function CancellationRequestReviewDialog({ booking, isSubmitting, onClose, onSub
   const [refundAmount, setRefundAmount] = useState(request.refundAmount !== undefined ? String(request.refundAmount) : estimate.estimatedRefund === null ? "" : String(estimate.estimatedRefund));
   const [adminNote, setAdminNote] = useState("");
   const hasGatewayPayment = Boolean(booking.paymentProvider === "razorpay" || booking.paymentId || booking.collectionHistory?.some(item => item.paymentId));
-  const offline = booking.paymentMode === "offline" || (!hasGatewayPayment && booking.paymentMode !== "online");
+  const [refundMode, setRefundMode] = useState<"razorpay" | "offline">(request.refundMode || (booking.paymentMode === "offline" || !hasGatewayPayment ? "offline" : "razorpay"));
+  const [refundMethod, setRefundMethod] = useState(request.refundMethod || booking.paymentMethod || "");
+  const [refundStatus, setRefundStatus] = useState<"pending" | "paid" | "failed">(request.refundStatus === "paid" || request.refundStatus === "failed" ? request.refundStatus : "pending");
+  const [refundReference, setRefundReference] = useState(request.refundReference || "");
+  const offline = refundMode === "offline";
   const amount = Number(refundAmount);
   const chargeableSubtotal = estimate.chargeableSubtotal ?? booking.subtotal ?? (estimate.chargePercentage && estimate.cancellationCharge !== null ? estimate.cancellationCharge * 100 / estimate.chargePercentage : null);
-  const valid = refundPercentage !== "" && Number(refundPercentage) >= 0 && Number(refundPercentage) <= 100 && Number.isFinite(amount) && amount > 0 && (!offline || amount <= toMoney(booking.amountPaid));
+  const valid = refundPercentage !== "" && Number(refundPercentage) >= 0 && Number(refundPercentage) <= 100 && Number.isFinite(amount) && amount >= 0 && amount <= toMoney(booking.amountPaid) && (!offline || amount === 0 || Boolean(refundMethod));
   const percentageOptions = [...new Set([...Array.from({ length: 11 }, (_, index) => index * 10), ...(estimate.chargePercentage === null ? [] : [estimate.chargePercentage])])].sort((a, b) => a - b);
   function handleChargePercentageChange(value: string) {
     const nextPercentage = Number(value);
@@ -1428,13 +1437,19 @@ function CancellationRequestReviewDialog({ booking, isSubmitting, onClose, onSub
   }
   return <Dialog open onOpenChange={(open) => { if (!open && !isSubmitting) onClose(); }}>
     <DialogContent className="max-h-[90dvh] w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-white p-0 sm:max-w-[620px]" showCloseButton={!isSubmitting}>
-      <form className="flex max-h-[90dvh] flex-col" data-admin-ignore-save-reminder="true" onSubmit={event => { event.preventDefault(); if (valid && !isSubmitting) void onSubmit({ refundPercentage: Number(refundPercentage), refundAmount: amount, adminNote: adminNote.trim() }); }}>
+      <form className="flex max-h-[90dvh] flex-col" data-admin-ignore-save-reminder="true" onSubmit={event => { event.preventDefault(); if (valid && !isSubmitting && window.confirm(`Cancel the selected guests and ${offline ? "record the offline refund" : "initiate the Razorpay refund"} of ${formatCurrency(amount)}?`)) void onSubmit({ refundPercentage: Number(refundPercentage), refundAmount: amount, adminNote: adminNote.trim(), refundMode, refundMethod, refundStatus, refundReference }); }}>
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4 sm:px-6">
           <DialogTitle className="text-xl font-bold">Review cancellation request</DialogTitle>
           <DialogDescription>{getBookingReference(booking)} · {getGuestName(booking.guestDetails[0])}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 overflow-y-auto px-5 py-5 sm:px-6">
           <section className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-950"><div className="flex items-center gap-2 font-bold"><AlertCircle className="size-4"/>Traveller’s reason</div><p className="mt-2 whitespace-pre-wrap leading-relaxed">{request.reason}</p><p className="mt-2 text-xs text-red-800/70">Requested {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(request.requestedAt))}</p></section>
+          <label className="grid gap-1.5 text-xs font-semibold">Cancellation option<select disabled={completed || request.status === "processing"} value={refundMode} onChange={event => setRefundMode(event.target.value as typeof refundMode)} className="h-10 rounded-md border border-border bg-white px-3"><option value="offline">Offline Cancellation</option><option value="razorpay">Online Cancellation (Razorpay)</option></select></label>
+          {offline && !completed ? <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1.5 text-xs font-semibold">Refund method<select required={amount > 0} disabled={isSubmitting || request.status === "processing"} value={refundMethod} onChange={event => setRefundMethod(event.target.value)} className="h-10 rounded-md border border-border bg-white px-3"><option value="">Select method</option>{["cash", "cheque", "neft", "imps", "rtgs", "upi", "bank_transfer", "other"].map(method => <option key={method} value={method}>{method}</option>)}</select></label>
+            <label className="grid gap-1.5 text-xs font-semibold">Refund status<select disabled={isSubmitting || request.status === "processing"} value={refundStatus} onChange={event => setRefundStatus(event.target.value as typeof refundStatus)} className="h-10 rounded-md border border-border bg-white px-3"><option value="pending">Pending</option><option value="paid">Paid manually</option><option value="failed">Failed</option></select></label>
+            <label className="grid gap-1.5 text-xs font-semibold sm:col-span-2">Refund reference<input value={refundReference} onChange={event => setRefundReference(event.target.value)} maxLength={160} disabled={isSubmitting || request.status === "processing"} className="h-10 rounded-md border border-border px-3" /></label>
+          </div> : null}
           <section className="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm"><div><span className="block text-xs text-foreground/55">Recorded payments</span><strong>{formatCurrency(estimate.amountPaid)}</strong></div><div><span className="block text-xs text-foreground/55">Estimated refund</span><strong>{estimate.estimatedRefund === null ? "Not available" : formatCurrency(estimate.estimatedRefund)}</strong></div><div><span className="block text-xs text-foreground/55">Cancellation charge estimate</span><strong>{estimate.chargePercentage === null ? "Not available" : `${estimate.chargePercentage}%`}</strong></div><div><span className="block text-xs text-foreground/55">Payment method</span><strong>{offline ? "Offline / bank transfer" : "Razorpay"}</strong></div></section>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1.5 text-xs font-semibold">Cancellation charge (%)
@@ -1443,11 +1458,11 @@ function CancellationRequestReviewDialog({ booking, isSubmitting, onClose, onSub
               </select>
             </label>
             <label className="grid gap-1.5 text-xs font-semibold">Refund amount (₹)
-              <input required type="number" min="0.01" max={offline ? toMoney(booking.amountPaid) : undefined} step="0.01" disabled={completed || request.status === "processing"} value={refundAmount} onChange={event => setRefundAmount(event.target.value)} className="h-10 rounded-md border border-border px-3 text-sm outline-none focus:border-primary disabled:bg-stone-50" placeholder="Enter amount"/>
+              <input required type="number" min="0" max={toMoney(booking.amountPaid)} step="0.01" disabled={completed || request.status === "processing"} value={refundAmount} onChange={event => setRefundAmount(event.target.value)} className="h-10 rounded-md border border-border px-3 text-sm outline-none focus:border-primary disabled:bg-stone-50" placeholder="Enter amount"/>
             </label>
           </div>
           {completed ? <p className="rounded-md bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{offline ? "Offline refund recorded:" : "Razorpay refund initiated:"} {formatCurrency(request.refundAmount || 0)}{request.processedAt ? ` · ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(request.processedAt))}` : ""}</p> : null}
-          {offline ? <p className="rounded-md bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">This booking was paid offline. The amount you enter will be saved as the manually issued refund; it cannot exceed the recorded payment.</p> : <p className="rounded-md bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Starting the refund sends this amount to Razorpay for refund to the original payment method. Razorpay refund requests cannot be reversed.</p>}
+          {offline ? <p className="rounded-md bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Offline cancellation records the refund decision without contacting Razorpay or transferring money. Pending and paid refund statuses are tracked separately.</p> : <p className="rounded-md bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Starting the refund sends this amount to Razorpay for refund to the original payment method. Razorpay refund requests cannot be reversed.</p>}
           <label className="grid gap-1.5 text-xs font-semibold">Admin note (optional)<textarea rows={2} maxLength={1000} value={adminNote} onChange={event => setAdminNote(event.target.value)} className="rounded-md border border-border px-3 py-2 text-sm outline-none focus:border-primary" placeholder="Add an internal note"/></label>
           {request.status === "processing" ? <p role="status" className="text-xs font-semibold text-amber-700">A refund attempt is in progress. Retrying will continue the same recorded amount.</p> : null}
         </div>
@@ -1512,6 +1527,60 @@ function BookingFeedbackDialog({ booking, tourName, isSubmitting, onClose, onCon
   </Dialog>;
 }
 
+function BookingGuestListDialog({ booking, onClose, onSaved }: { booking: AdminBooking; onClose: () => void; onSaved: (booking: AdminBooking) => void }) {
+  const toast = useToast();
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(50);
+  const [savingId, setSavingId] = useState("");
+  const guests = getBookingGuests(booking).filter(guest => [guest.firstName, guest.lastName, guest.email, guest.mobileNumber, guest.status].join(" ").toLowerCase().includes(search.toLowerCase()));
+  async function saveRefund(actionId: string, values: { refundStatus?: "pending" | "paid" | "failed"; refundReference?: string; remarks?: string }) {
+    if (savingId || !window.confirm("Save this refund status? This action does not initiate a refund payment.")) return;
+    setSavingId(actionId);
+    try {
+      const response = await updateAdminGuestRefund(booking.id, actionId, values);
+      onSaved({ ...booking, ...response.data.booking });
+      toast.success("Refund status updated", response.message);
+    } catch (error) { toast.error("Refund status not saved", getErrorMessage(error)); }
+    finally { setSavingId(""); }
+  }
+  return <Dialog open onOpenChange={open => { if (!open && !savingId) onClose(); }}>
+    <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-3xl">
+      <DialogHeader className="shrink-0 border-b border-border p-5 pr-12"><DialogTitle>Guest List</DialogTitle><DialogDescription>{getBookingReference(booking)} · {booking.activeGuestCount ?? booking.totalGuest} active of {booking.totalGuest} guests</DialogDescription></DialogHeader>
+      <div className="space-y-4 overflow-y-auto p-5">
+        <input aria-label="Search guests" placeholder="Search guest name, phone, email or status" value={search} onChange={event => { setSearch(event.target.value); setLimit(50); }} className="h-11 w-full rounded-sm border border-border px-3 text-sm" />
+        {guests.slice(0, limit).map((guest, index) => <details key={guest.id} className="rounded-sm border border-border bg-muted/10 p-4">
+          <summary className="cursor-pointer text-sm font-semibold">{getGuestName(guest) || `Guest ${index + 1}`} · {guest.type} · {guest.status}</summary>
+          <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+            <div><dt className="text-foreground/55">Phone</dt><dd>{[guest.countryCode, guest.mobileNumber].filter(Boolean).join(" ") || "Not provided"}</dd></div>
+            <div><dt className="text-foreground/55">Email</dt><dd>{guest.email || "Not provided"}</dd></div>
+            <div><dt className="text-foreground/55">Date of birth</dt><dd>{guest.dateOfBirth ? formatDate(guest.dateOfBirth) : "Not provided"}</dd></div>
+            <div><dt className="text-foreground/55">Gender</dt><dd>{guest.gender || "Not provided"}</dd></div>
+            <div className="sm:col-span-2"><dt className="text-foreground/55">Address</dt><dd className="whitespace-pre-line">{guest.address || "Not provided"}</dd></div>
+          </dl>
+        </details>)}
+        {guests.length > limit ? <Button type="button" variant="outline" onClick={() => setLimit(current => current + 50)}>Show more guests</Button> : null}
+        {(booking.cancellationHistory || []).length ? <section className="space-y-3"><h3 className="text-sm font-bold">Cancellation and Refund History</h3>
+          {booking.cancellationHistory!.map(record => <form key={`${record.id}-${record.refundStatus}`} className="grid gap-3 rounded-sm border border-border p-4 text-xs" onSubmit={event => {
+            event.preventDefault(); const data = new FormData(event.currentTarget);
+            void saveRefund(record.id, record.refundMode === "razorpay" ? {} : { refundStatus: String(data.get("refundStatus")) as "pending" | "paid" | "failed", refundReference: String(data.get("reference") || ""), remarks: String(data.get("remarks") || "") });
+          }}>
+            <p className="font-semibold">{formatDate(record.cancelledAt)} · {record.travellerIds.length} guest(s) cancelled · {record.requestedBy}</p>
+            <p>{record.reason}</p><p>Cancellation: {record.status} · Refund: {record.refundStatus} · {formatCurrency(record.refundAmount)} · {record.refundMode} / {record.refundMethod}</p>
+            {record.refundUpdates?.length ? <details><summary className="cursor-pointer font-semibold">Refund status history</summary><ul className="mt-2 list-disc space-y-1 pl-4">{record.refundUpdates.map((update, index) => <li key={index}>{formatDate(update.changedAt)} · {update.refundStatus}{update.reference ? ` · ${update.reference}` : ""}{update.remarks ? ` · ${update.remarks}` : ""}</li>)}</ul></details> : null}
+            {record.refundMode === "offline" ? <>
+              <label className="grid gap-1">Refund status<select name="refundStatus" defaultValue={record.refundStatus === "not_required" ? "pending" : record.refundStatus} disabled={Boolean(savingId) || record.refundStatus === "paid" || record.refundStatus === "not_required"} className="h-10 rounded-sm border border-border bg-white px-3"><option value="pending">Pending</option><option value="paid">Paid manually</option><option value="failed">Failed</option></select></label>
+              <label className="grid gap-1">Reference<input name="reference" defaultValue={record.refundReference} maxLength={160} className="h-10 rounded-sm border border-border px-3" /></label>
+              <label className="grid gap-1">Remarks<textarea name="remarks" defaultValue={record.remarks} maxLength={2000} className="rounded-sm border border-border p-3" /></label>
+              <Button type="submit" variant="outline" disabled={Boolean(savingId) || record.refundStatus === "paid" || record.refundStatus === "not_required"}>{savingId === record.id ? "Saving…" : "Save offline refund status"}</Button>
+            </> : <><p>{record.refundReference || "Refund to original payment method"}</p><p>{record.remarks}</p><Button type="submit" variant="outline" disabled={Boolean(savingId)}>{savingId === record.id ? "Checking…" : "Refresh Razorpay refund status"}</Button></>}
+          </form>)}
+        </section> : null}
+      </div>
+      <DialogFooter className="shrink-0 border-t border-border p-5"><Button type="button" variant="outline" disabled={Boolean(savingId)} onClick={onClose}>Close</Button></DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
+
 function BookingCancellationDialog({
   booking,
   isSubmitting,
@@ -1521,12 +1590,25 @@ function BookingCancellationDialog({
   booking: AdminBooking;
   isSubmitting: boolean;
   onClose: () => void;
-  onSubmit: (payload: BookingCancellationPayload) => Promise<void>;
+  onSubmit: (payload: GuestCancellationPayload) => Promise<void>;
 }) {
   const [reason, setReason] = useState("");
   const [percentage, setPercentage] = useState("");
   const [requestedBy, setRequestedBy] = useState<BookingCancellationPayload["requestedBy"] | "">("");
   const [notes, setNotes] = useState("");
+  const guests = getBookingGuests(booking).filter(guest => guest.status !== "cancelled");
+  const [selectedGuests, setSelectedGuests] = useState(() => guests.map(guest => guest.id));
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [refundMode, setRefundMode] = useState<"razorpay" | "offline">("offline");
+  const [refundAmount, setRefundAmount] = useState("0");
+  const [refundMethod, setRefundMethod] = useState("");
+  const [refundStatus, setRefundStatus] = useState<"pending" | "paid" | "failed">("pending");
+  const [refundReference, setRefundReference] = useState("");
+  const committed = (booking.cancellationHistory || []).reduce((sum, item) => sum +
+    (item.refundMode === "razorpay" && item.refundSegments?.length
+      ? item.refundSegments.filter(segment => segment.status !== "failed").reduce((total, segment) => total + segment.amountPaise / 100, 0)
+      : item.refundStatus === "failed" ? 0 : item.refundAmount), 0);
+  const maxRefund = Math.max(0, (booking.amountPaid || 0) - committed);
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !isSubmitting) onClose(); }}>
@@ -1536,17 +1618,33 @@ function BookingCancellationDialog({
           data-admin-ignore-save-reminder="true"
           onSubmit={(event) => {
             event.preventDefault();
-            if (isSubmitting || !requestedBy || percentage === "" || reason.trim().length < 3) return;
-            void onSubmit({ reason: reason.trim(), chargePercentage: Number(percentage), requestedBy, notes: notes.trim() });
+            if (isSubmitting || !requestedBy || percentage === "" || reason.trim().length < 3 || !selectedGuests.length || !Number.isFinite(Number(refundAmount)) || Number(refundAmount) < 0 || Number(refundAmount) > maxRefund) return;
+            if (!window.confirm(`Cancel ${selectedGuests.length} selected guest(s) with a ${refundMode === "razorpay" ? "Razorpay" : "recorded offline"} refund of ${formatCurrency(Number(refundAmount))}?`)) return;
+            void onSubmit({ reason: reason.trim(), chargePercentage: Number(percentage), requestedBy, notes: notes.trim(),
+              idempotencyKey, travellerIds: selectedGuests, refundMode, refundAmount: Number(refundAmount), refundMethod, refundStatus, refundReference });
           }}
         >
           <DialogHeader className="border-b border-border pb-3 pr-6">
-            <DialogTitle className="text-lg font-bold">Cancel Booking</DialogTitle>
+            <DialogTitle className="text-lg font-bold">Guest Cancellation</DialogTitle>
             <DialogDescription>{getBookingReference(booking)} - {getGuestName(booking.guestDetails[0])}</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-3 rounded-sm bg-muted/35 p-3 text-xs">
             <div><span className="block text-foreground/55">Departure</span><strong>{booking.departureId || "-"}</strong></div>
             <div><span className="block text-foreground/55">Guests</span><strong>{booking.totalGuest}</strong></div>
+          </div>
+          <fieldset disabled={isSubmitting} className="grid gap-2 rounded-sm border border-border p-3">
+            <legend className="px-1 text-xs font-semibold">Select guests to cancel</legend>
+            <label className="flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={selectedGuests.length === guests.length} onChange={event => setSelectedGuests(event.target.checked ? guests.map(guest => guest.id) : [])} />All active guests</label>
+            <div className="max-h-44 space-y-2 overflow-y-auto">{guests.map((guest, index) => <label key={guest.id} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={selectedGuests.includes(guest.id)} onChange={event => setSelectedGuests(current => event.target.checked ? [...current, guest.id] : current.filter(id => id !== guest.id))} />{getGuestName(guest) || `Guest ${index + 1}`} · {guest.type}</label>)}</div>
+          </fieldset>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="grid gap-1.5 text-xs font-semibold">Cancellation option<select value={refundMode} disabled={isSubmitting} onChange={event => setRefundMode(event.target.value as typeof refundMode)} className="h-10 rounded-sm border border-border bg-white px-3"><option value="offline">Offline Cancellation</option><option value="razorpay">Online Cancellation (Razorpay)</option></select></label>
+            <label className="grid gap-1.5 text-xs font-semibold">Refund amount (₹)<input required type="number" min={0} max={maxRefund} step="0.01" disabled={isSubmitting} value={refundAmount} onChange={event => setRefundAmount(event.target.value)} className="h-10 rounded-sm border border-border px-3" /></label>
+            {refundMode === "offline" ? <>
+              <label className="grid gap-1.5 text-xs font-semibold">Refund method<select required={Number(refundAmount) > 0} value={refundMethod} disabled={isSubmitting} onChange={event => setRefundMethod(event.target.value)} className="h-10 rounded-sm border border-border bg-white px-3"><option value="">Select method</option>{["cash", "cheque", "neft", "imps", "rtgs", "upi", "bank_transfer", "other"].map(method => <option key={method} value={method}>{method.replaceAll("_", " ")}</option>)}</select></label>
+              <label className="grid gap-1.5 text-xs font-semibold">Refund status<select value={refundStatus} disabled={isSubmitting} onChange={event => setRefundStatus(event.target.value as typeof refundStatus)} className="h-10 rounded-sm border border-border bg-white px-3"><option value="pending">Pending</option><option value="paid">Paid manually</option><option value="failed">Failed</option></select></label>
+              <label className="grid gap-1.5 text-xs font-semibold sm:col-span-2">Refund reference / receipt<input maxLength={160} value={refundReference} disabled={isSubmitting} onChange={event => setRefundReference(event.target.value)} className="h-10 rounded-sm border border-border px-3" /></label>
+            </> : null}
           </div>
           <label className="grid gap-1.5 text-xs font-semibold">
             Cancellation reason *
@@ -1569,15 +1667,15 @@ function BookingCancellationDialog({
             </label>
           </div>
           <label className="grid gap-1.5 text-xs font-semibold">
-            Notes (optional)
+            Refund remarks / notes (optional)
             <textarea rows={2} maxLength={2000} value={notes} disabled={isSubmitting} onChange={(event) => setNotes(event.target.value)} className="w-full rounded-sm border border-border px-3 py-2 outline-none focus:border-primary" />
           </label>
           <p className="rounded-sm bg-muted/35 p-3 text-xs leading-relaxed text-foreground/70">
-            Cancelling releases this booking&apos;s reserved seats. No automatic refund is issued.
+            {refundMode === "offline" ? "Offline cancellation records the refund decision without contacting Razorpay or transferring money. Only selected guests’ reserved seats are released." : "Online cancellation uses the existing Razorpay refund workflow. A submitted refund cannot be reversed. Other guests remain booked."}
           </p>
           <label className="flex items-start gap-2 text-xs">
             <input type="checkbox" required disabled={isSubmitting} className="mt-0.5 accent-primary" />
-            I confirm that this booking should be cancelled.
+            I confirm the selected guests and refund details.
           </label>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>Keep Booking</Button>
@@ -1725,6 +1823,7 @@ function BookingTable({
   onSendFinalPaymentWhatsapp,
   onSendRecoveryEmail,
   onView,
+  onViewGuests,
   onReviewCancellationRequest,
   onFeedback,
   totalCount,
@@ -1773,6 +1872,7 @@ function BookingTable({
     booking: AdminBooking
   ) => void;
   onReviewCancellationRequest: (booking: AdminBooking) => void;
+  onViewGuests: (booking: AdminBooking) => void;
   onFeedback: (booking: AdminBooking) => void;
   totalCount: number;
   tourNameById: Map<
@@ -1940,6 +2040,7 @@ function BookingTable({
                     Feedback: {booking.whatsappFeedbackStatus === "sending" ? "Sending" : booking.whatsappFeedbackStatus === "sent" ? `Sent${booking.whatsappFeedbackLastSentAt ? ` · ${formatDate(booking.whatsappFeedbackLastSentAt)}` : ""}` : booking.whatsappFeedbackStatus === "failed" ? "Failed" : "Not Sent"}
                   </p>
 
+                  <button type="button" data-no-row-open onClick={event => { event.stopPropagation(); onViewGuests(booking); }} className="mt-2 block text-xs font-semibold text-primary underline underline-offset-2">View all {booking.totalGuest} guests</button>
                   {extraGuestCount > 0 ? (
                     <p className="mt-1 text-[10px] font-semibold text-primary">
                       +{extraGuestCount} more guest
@@ -2177,8 +2278,7 @@ function BookingActionsMenu({
   const primaryGuest =
     booking.guestDetails[0];
   const canViewInvoice =
-    getPaymentStatus(booking).label === "Paid" &&
-    getBookingDueAmount(booking) <= 0;
+    (getBookingTotalAmount(booking) > 0 || (booking.invoiceDiscount?.originalSubtotal || 0) > 0) && !["draft", "expired"].includes(booking.bookingStatus || "");
   const isRecoverable =
     booking.bookingStatus === "payment_pending" &&
     booking.paymentStatus !== "paid" &&
@@ -2197,7 +2297,7 @@ function BookingActionsMenu({
   const canCancelBooking =
     booking.bookingStatus !== "cancelled" &&
     booking.bookingStatus !== "expired" &&
-    !booking.cancellationRequest &&
+    (!booking.cancellationRequest || ["refund_initiated", "offline_refund_recorded"].includes(booking.cancellationRequest.status)) &&
     !isPendingAction;
   const feedbackIsSending = booking.whatsappFeedbackStatus === "sending";
   const canDelete = !isDeleting && !isPendingAction;
@@ -2253,7 +2353,7 @@ function BookingActionsMenu({
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => onTravelDetails(booking, "flight")} className="cursor-pointer rounded-sm px-2.5 py-2 text-xs font-semibold">
             <Plus className="size-4 text-primary" />
-            {booking.flightDetails?.length ? "Edit flight details" : "Add flight details"}
+            {booking.flightDetails?.length ? "Edit flight / train details" : "Add flight / train details"}
           </DropdownMenuItem>
           {/* View */}
 
@@ -2263,6 +2363,21 @@ function BookingActionsMenu({
           >
             <FileText className="size-4 text-primary" />
             View Payment Receipts
+          </DropdownMenuItem>
+
+          <DropdownMenuItem
+            render={<a href={"/bookings/voucher?bookingId=" + encodeURIComponent(booking.id)} />}
+            className="cursor-pointer rounded-sm px-2.5 py-2 text-xs font-semibold"
+          >
+            <FileText className="size-4 text-primary" />
+            View Voucher
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            render={<a href={"/bookings/voucher?bookingId=" + encodeURIComponent(booking.id) + "&mode=edit"} />}
+            className="cursor-pointer rounded-sm px-2.5 py-2 text-xs font-semibold"
+          >
+            <Pencil className="size-4 text-primary" />
+            Edit Voucher
           </DropdownMenuItem>
 
           <DropdownMenuItem
@@ -2311,7 +2426,7 @@ function BookingActionsMenu({
             >
               <Ticket className="size-4 text-primary" />
 
-              Add Airfare/Trainfare charges
+              Add Flight / Train Charges
             </DropdownMenuItem>
           ) : null}
 

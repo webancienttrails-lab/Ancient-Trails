@@ -140,7 +140,7 @@ async function readUploadResponse<TData>(
 }
 
 export async function listAdminDestinations() {
-  return apiRequest<{ destinations: AdminDestination[] }>(
+  return apiRequest<{ destinations: AdminDestination[]; nextDestinationId: string }>(
     "/api/admin/destinations",
     {
       headers: getAdminHeaders(),

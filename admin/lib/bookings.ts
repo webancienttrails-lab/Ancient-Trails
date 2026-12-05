@@ -1,5 +1,24 @@
 import { sessionFetch, apiBaseUrl, apiRequest, ApiError, type ApiResponse } from "@/lib/api";
 import { getAdminSession } from "@/lib/admin-auth";
+import type { BookingVoucherContent, BookingVoucherRecord, BookingVoucherRevision, BookingVoucherSource } from "../../frontend/lib/booking-voucher";
+
+export type AdminBookingVoucher = {
+  source: BookingVoucherSource & { booking: AdminBooking };
+  voucher: BookingVoucherRecord;
+  history: BookingVoucherRevision[];
+};
+
+export function getAdminBookingVoucher(id: string) {
+  return apiRequest<AdminBookingVoucher>(`/api/admin/bookings/${encodeURIComponent(id)}/voucher`, {
+    cache: "no-store", headers: getAdminHeaders(),
+  });
+}
+
+export function updateAdminBookingVoucher(id: string, revision: number, content: BookingVoucherContent) {
+  return apiRequest<AdminBookingVoucher>(`/api/admin/bookings/${encodeURIComponent(id)}/voucher`, {
+    method: "PATCH", headers: getAdminHeaders(), body: JSON.stringify({ revision, content }),
+  });
+}
 
 export type BookingGuestDetails = {
   isNri?: boolean;
@@ -35,6 +54,7 @@ export type BookingPaymentLinkPurpose =
   | "custom";
 
 export type BookingTravellerDetails = {
+  status?: "active" | "cancelled";
   isNri?: boolean;
   id: string;
   type: "adult" | "child";
@@ -105,7 +125,16 @@ export type BookingCancellationPayload = {
   requestedBy: "Customer" | "Admin" | "Tour Operator";
   notes: string;
 };
+export type BookingRefundPayload = { refundPercentage: number; refundAmount: number; adminNote: string;
+  refundMode?: "razorpay" | "offline"; refundMethod?: string; refundStatus?: "pending" | "paid" | "failed"; refundReference?: string };
+export type GuestCancellationPayload = BookingCancellationPayload & { idempotencyKey: string; travellerIds: string[];
+  refundMode: "razorpay" | "offline"; refundAmount: number; refundMethod: string; refundStatus: "pending" | "paid" | "failed"; refundReference: string };
+export type GuestCancellationRecord = { id: string; travellerIds: string[]; reason: string; requestedBy: string; status: "cancelled"; cancelledAt: string;
+  refundMode: "razorpay" | "offline"; refundAmount: number; refundStatus: "pending" | "paid" | "failed" | "not_required"; refundMethod: string; refundReference: string; remarks: string;
+  refundSegments?: Array<{ paymentId: string; amountPaise: number; refundId?: string; status: string }>;
+  refundUpdates?: Array<{ refundStatus: string; reference: string; remarks: string; changedAt: string }> };
 export type AdminCancellationRequest = {
+  actionId?: string; travellerIds?: string[]; refundStatus?: "pending" | "paid" | "failed" | "not_required"; refundMethod?: string; refundReference?: string;
   id: string; reason: string; status: "requested" | "processing" | "refund_initiated" | "offline_refund_recorded";
   estimate: { estimatedRefund: number | null; cancellationCharge: number | null; nonRefundableGst: number; daysBeforeDeparture: number; amountPaid: number; chargeableSubtotal?: number | null; chargePercentage: number | null; notes: string[] };
   requestedAt: string; refundPercentage?: number; refundAmount?: number; refundMode?: "razorpay" | "offline";
@@ -113,9 +142,16 @@ export type AdminCancellationRequest = {
 };
 
 export type BookingHotelDetail = { destination: string; hotel: string; category: string; nights: number };
-export type BookingFlightDetail = { from: string; to: string; airline: string; seats: number; dateTime: string };
+export type BookingFlightDetail = { transportType?: "flight" | "train"; from: string; to: string; airline: string; seats: number; dateTime: string };
 
 export type AdminBooking = {
+  invoiceNumber?: string;
+  invoiceIssuedAt?: string;
+  cancelledTravellerIds?: string[];
+  cancellationHistory?: GuestCancellationRecord[];
+  activeGuestCount?: number;
+  invoiceDiscount?: { type: "fixed" | "percentage"; value: number; amount: number; originalSubtotal: number };
+  invoiceBilling?: { companyName: string; gstin: string; billingAddress: string; state: string; stateCode: string; placeOfSupply: string; gstTreatment: "intra_state" | "inter_state" };
   invoiceOverrides?: Record<string, string>;
   sourceEnquiryCategory?: "normal" | "group" | "customise";
   tourScope?: "master" | "customise";
@@ -349,9 +385,17 @@ export async function listAdminBookings() {
   });
 }
 
-export function updateAdminBookingInvoice(id: string, invoiceOverrides: Record<string, string>) {
-  return apiRequest<{ invoiceOverrides: Record<string, string> }>(`/api/admin/bookings/${encodeURIComponent(id)}/invoice`, {
-    method: "PATCH", headers: getAdminHeaders(), body: JSON.stringify({ invoiceOverrides }),
+export type InvoicePricingInput = { discount?: { type: "fixed" | "percentage"; value: number }; billing?: { companyName: string; gstin: string; billingAddress: string; state: string; stateCode: string } };
+
+export function previewAdminBookingInvoice(id: string, invoiceOverrides: Record<string, string>, pricing: InvoicePricingInput) {
+  return apiRequest<{ booking: AdminBooking }>(`/api/admin/bookings/${encodeURIComponent(id)}/invoice/preview`, {
+    method: "POST", headers: getAdminHeaders(), body: JSON.stringify({ invoiceOverrides, ...pricing }),
+  });
+}
+
+export function updateAdminBookingInvoice(id: string, invoiceOverrides: Record<string, string>, pricing?: InvoicePricingInput) {
+  return apiRequest<{ invoiceOverrides: Record<string, string>; booking?: AdminBooking }>(`/api/admin/bookings/${encodeURIComponent(id)}/invoice`, {
+    method: "PATCH", headers: getAdminHeaders(), body: JSON.stringify({ invoiceOverrides, ...pricing }),
   });
 }
 
@@ -554,7 +598,33 @@ export async function cancelAdminBooking(id: string, payload: BookingCancellatio
   );
 }
 
-export async function startAdminCancellationRefund(id: string, payload: { refundPercentage: number; refundAmount: number; adminNote?: string }) {
+export function getBookingGuests(booking: AdminBooking) {
+  return Array.from({ length: booking.totalGuest }, (_, index) => {
+    const traveller = booking.travellers?.[index];
+    const guest = booking.guestDetails[index];
+    const id = traveller?.id || `guest-${index + 1}`;
+    return { ...guest, ...traveller, id, type: traveller?.type || (index < booking.adultCount ? "adult" : "child"),
+      title: traveller?.title || guest?.title || "", firstName: traveller?.firstName || guest?.firstName || "", lastName: traveller?.lastName || guest?.lastName || "",
+      countryCode: traveller?.countryCode || guest?.countryCode || "", mobileNumber: traveller?.mobileNumber || guest?.mobileNumber || "",
+      email: traveller?.email || guest?.email || "", dateOfBirth: traveller?.dateOfBirth || guest?.dateOfBirth || "",
+      gender: traveller?.gender || guest?.gender || "", address: traveller?.address || guest?.address || "",
+      status: booking.bookingStatus === "cancelled" || booking.cancelledTravellerIds?.includes(id) ? "cancelled" as const : "active" as const };
+  });
+}
+
+export function cancelAdminBookingGuests(id: string, payload: GuestCancellationPayload) {
+  return apiRequest<{ booking: AdminBooking }>(`/api/admin/bookings/${encodeURIComponent(id)}/guest-cancellations`, {
+    method: "POST", headers: getAdminHeaders(), body: JSON.stringify(payload),
+  }, true, 60_000);
+}
+
+export function updateAdminGuestRefund(id: string, actionId: string, payload: { refundStatus?: "pending" | "paid" | "failed"; refundReference?: string; remarks?: string }) {
+  return apiRequest<{ booking: AdminBooking }>(`/api/admin/bookings/${encodeURIComponent(id)}/guest-cancellations/${encodeURIComponent(actionId)}/refund`, {
+    method: "PATCH", headers: getAdminHeaders(), body: JSON.stringify(payload),
+  }, true, 60_000);
+}
+
+export async function startAdminCancellationRefund(id: string, payload: BookingRefundPayload) {
   return apiRequest<{ request: AdminCancellationRequest; booking: AdminBooking | null; refundMode: "razorpay" | "offline" }>(`/api/admin/bookings/${encodeURIComponent(id)}/cancellation-request/refund`, {
     method: "POST", headers: getAdminHeaders(), body: JSON.stringify(payload),
   }, true, 60_000);

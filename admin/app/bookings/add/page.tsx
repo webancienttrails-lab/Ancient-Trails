@@ -1402,7 +1402,7 @@ function AccommodationPriceBreakdown({
 
       {airFlightCharges > 0 ? (
         <div className="flex items-center justify-between gap-4 text-foreground/65">
-          <span>{airfareIncludedInTotal ? "Airfare/Trainfare charges (included in total)" : "Airfare/Trainfare charges"}</span>
+          <span>{airfareIncludedInTotal ? "Flight / Train Charges (included in total)" : "Flight / Train Charges"}</span>
           <span>{formatCurrency(airFlightCharges)}</span>
         </div>
       ) : null}
@@ -2309,7 +2309,7 @@ function BookingInnerPageContent() {
     if (!finalPaymentBooking?.finalPaymentUrl) {
       toast.error(
         "Final payment link unavailable",
-        "Save Airfare/Trainfare charges for a fully paid booking first."
+        "Save Flight / Train Charges for a fully paid booking first."
       );
       return;
     }
@@ -2320,7 +2320,7 @@ function BookingInnerPageContent() {
       );
       toast.success(
         "Final payment link copied",
-        "Share this link with the traveller to complete the Airfare/Trainfare charges."
+        "Share this link with the traveller to complete the Flight / Train Charges."
       );
     } catch {
       toast.error(
@@ -2697,6 +2697,10 @@ function BookingInnerPageContent() {
         mode === "edit" &&
         bookingId
       ) {
+        if (selectedBooking?.cancelledTravellerIds?.length) {
+          payload.travellers = payload.travellers?.map((traveller, index) => ({ ...traveller,
+            id: selectedBooking.travellers?.[index]?.id || `guest-${index + 1}` }));
+        }
         const response =
           await updateAdminBooking(
             bookingId,
@@ -3835,7 +3839,7 @@ function BookingInnerPageContent() {
               </FormField>
 
               <FormField
-                label="Airfare/Trainfare charges"
+                label="Flight / Train Charges"
               >
                 <input
                   min={0}
@@ -3859,7 +3863,7 @@ function BookingInnerPageContent() {
                   }
                   placeholder="0"
                 />
-              <p className="mt-1 text-xs">For an existing booking, use the booking list airfare editor to preserve its audit history.</p>
+              <p className="mt-1 text-xs">For an existing booking, use the booking list Flight / Train Charges editor to preserve its audit history.</p>
               </FormField>
 
               <AirfareDisclosure
@@ -3884,7 +3888,7 @@ function BookingInnerPageContent() {
                   <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
                     <div className="min-w-0">
                       <p className="text-xs font-bold uppercase text-primary">
-                        Airfare/Trainfare payment link
+                        Flight / Train Charges payment link
                       </p>
                       <p className="mt-1 truncate text-sm font-semibold text-foreground/70">
                         {finalPaymentBooking.finalPaymentUrl}
@@ -4206,7 +4210,7 @@ function BookingInnerPageContent() {
                     </div>
 
                     {(selectedBooking?.collectionHistory || []).map(entry => <p key={entry.paymentId} className="mb-2 text-xs">
-                      {entry.paymentId}: {formatCurrency(entry.amount)} received; Airfare/Trainfare charges: {formatCurrency(entry.airfareAmount)}
+                      {entry.paymentId}: {formatCurrency(entry.amount)} received; Flight / Train Charges: {formatCurrency(entry.airfareAmount)}
                     </p>)}
                     {paymentHistoryItems.length === 0 ? (
                       <div className="rounded-sm border border-dashed border-border bg-white px-4 py-5 text-sm font-semibold text-foreground/50">

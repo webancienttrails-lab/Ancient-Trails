@@ -65,6 +65,9 @@ import {
   getEnquiryTourName,
   getCustomiseEnquiryTourName,
   getEnquiryDisplayDetails,
+  splitEnquiryPhone,
+  createEnquiryImportPayload,
+  type EnquirySource,
   type EnquiryCategory,
   type EnquiryPayload,
 } from "@/lib/enquiries";
@@ -90,6 +93,8 @@ type EnquiryRecord = {
   gender: string;
   email: string;
   phone: string;
+  countryCode?: string;
+  referredBy?: string;
   subject: string;
   message: string;
   tourId?: string;
@@ -98,7 +103,7 @@ type EnquiryRecord = {
   isBlacklisted?: boolean;
   blacklistedAt?: string | null;
   socialMediaReferral: string;
-  source: "Website" | "Contact Form" | "Email" | "Phone Call";
+  source: EnquirySource;
   status: "New" | "In Progress" | "Replied" | "Closed";
   date: string;
   time: string;
@@ -112,7 +117,7 @@ const sourceOptions = [
   "Website",
   "Contact Form",
   "Email",
-  "Phone Call",
+  "Phone Call", "Newspaper", "Social Media", "Referral",
 ];
 const dateRangeOptions = ["All Time", "Today", "This Week", "This Month"];
 const blacklistOptions = ["All Enquiries", "Active", "Blacklisted"];
@@ -122,25 +127,9 @@ const enquiryTabs: Array<{ value: EnquiryCategory; label: string }> = [
   { value: "normal", label: "Normal Enquiry" },
 ];
 
-function createEnquiriesCsv(enquiries: EnquiryRecord[]) {
-  const header = [
-    "Enquiry ID", "Name", "Gender", "Email", "Phone", "Subject", "Message",
-    "Source", "Status", "Date", "Time", "Created At", "Updated At", "Social Media Referral",
-  ];
-  const rows = enquiries.map((item) => [
-    item.enquiryReference, item.name, item.gender || "", item.email, item.phone,
-    item.subject, item.message, item.source, item.status,
-    item.date, item.time, item.createdAt, item.updatedAt, item.socialMediaReferral,
-  ]);
-  const escapeCell = (value: string) => {
-    const text = value || "";
-    // Prevent user-entered text from being interpreted as a spreadsheet formula.
-    const safeText = /^[\s]*[=+@-]/.test(text) ? `'${text}` : text;
-    return `"${safeText.replaceAll('"', '""')}"`;
-  };
-  return "\uFEFF" + [header, ...rows]
-    .map((row) => row.map(escapeCell).join(","))
-    .join("\r\n");
+function enquiryExportRows(enquiries: EnquiryRecord[]) {
+  return [["Enquiry ID", "Full Name", "Gender", "Email", "Country Code", "Phone", "Subject", "Tour ID", "Tour Name", "Source", "Whose Reference", "Social Media Referral"],
+    ...enquiries.map(item => { const phone = splitEnquiryPhone(item); return [item.enquiryReference, item.name, item.gender || "", item.email, phone.countryCode, phone.phone, item.subject, item.tourId || "", item.tourName || "", item.source, item.referredBy || "", item.socialMediaReferral || ""]; })];
 }
 
 function createEmptyEnquiry(): EnquiryPayload {
@@ -149,6 +138,8 @@ function createEmptyEnquiry(): EnquiryPayload {
     gender: "",
     email: "",
     phone: "",
+    countryCode: "+91",
+    referredBy: "",
     subject: "",
     message: "",
     tourId: "",
@@ -295,7 +286,8 @@ export default function EnquiriesPage() {
       name: enquiry.name,
       gender: enquiry.gender || "",
       email: enquiry.email,
-      phone: enquiry.phone,
+      ...splitEnquiryPhone(enquiry),
+      referredBy: enquiry.referredBy || "",
       subject: enquiry.subject,
       message: enquiry.message,
       tourId: enquiry.tourId || "",
@@ -347,15 +339,12 @@ export default function EnquiriesPage() {
   }
 
   function exportEnquiries() {
-    const csv = createEnquiriesCsv(filteredEnquiries);
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "enquiries.csv";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    try {
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(enquiryExportRows(filteredEnquiries)), "Enquiries");
+      XLSX.writeFile(workbook, "enquiries.xlsx");
+      toast.success("Export complete", "Enquiries exported to Excel.");
+    } catch (error) { toast.error("Unable to export enquiries", error instanceof Error ? error.message : "Please try again."); }
   }
 
   async function importEnquiries(file: File) {
@@ -363,16 +352,7 @@ export default function EnquiriesPage() {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[workbook.SheetNames[0]], { defval: "" });
       const normalized = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key.toLowerCase().replace(/[^a-z]/g, ""), value]));
-      const imported = rows.map(normalized).filter(row => String(row.name || "").trim()).map(row => ({
-        ...createEmptyEnquiry(),
-        name: String(row.name || "").trim(), email: String(row.email || "").trim(), phone: String(row.phone || "").trim(),
-        gender: String(row.gender || "").trim(),
-        subject: String(row.subject || row.tourname || "Imported enquiry").trim(), message: String(row.message || "").trim(),
-        socialMediaReferral: String(row.socialmediareferral || "").trim(),
-        source: sourceOptions.slice(1).includes(String(row.source)) ? String(row.source) as EnquiryPayload["source"] : "Website",
-        status: statusOptions.slice(1).includes(String(row.status)) ? String(row.status) as EnquiryPayload["status"] : "New",
-        tourName: String(row.tourname || "").trim(), tourId: String(row.tourid || "").trim(),
-      }));
+      const imported = rows.map(normalized).filter(row => String(row.fullname || row.name || "").trim()).map(createEnquiryImportPayload);
       if (!imported.length) throw new Error("No rows with a Name column were found.");
       for (const item of imported) await createAdminEnquiry(item);
       await loadEnquiries();
@@ -970,6 +950,7 @@ function EnquiryView({
                 ] : []),
                 ...(getEnquiryCategory(enquiry) === "customise" && details?.guests ? [["Total No. of Guests", details.guests]] : []),
                 ["Source", enquiry.source],
+                ["Whose Reference", enquiry.referredBy],
                 ["Social Media Referral", enquiry.socialMediaReferral],
                 ["Status", enquiry.status],
                 ["Blacklist", enquiry.isBlacklisted ? "Blacklisted" : "Active"],
@@ -1038,10 +1019,13 @@ function EnquiryForm({
           </label> : null}
           {(["name", "email", "phone", "subject"] as const).map((field) => (
             <label key={field} className="grid gap-1.5 text-xs font-semibold capitalize">
-              {customise && field === "subject" ? "Which Tour" : field}
+              {field === "name" ? "Full Name" : customise && field === "subject" ? "Which Tour" : field}
               <input required maxLength={customise && field === "subject" ? 160 : undefined} value={form[field]} onChange={(event) => update(field, event.target.value)} className="h-10 rounded-sm border border-border px-3 outline-none focus:border-primary" />
             </label>
           ))}
+          <label className="grid gap-1.5 text-xs font-semibold">Country Code
+            <input required value={form.countryCode || ""} onChange={event => update("countryCode", event.target.value)} pattern="\+[1-9][0-9]{0,2}" maxLength={4} placeholder="+91" className="h-10 rounded-sm border border-border px-3" />
+          </label>
           <label className="grid gap-1.5 text-xs font-semibold">
             Gender
             <select value={form.gender || ""} onChange={(event) => update("gender", event.target.value)} className="h-10 rounded-sm border border-border px-3">
@@ -1055,6 +1039,7 @@ function EnquiryForm({
               {sourceOptions.slice(1).map((source) => <option key={source}>{source}</option>)}
             </select>
           </label>
+          {form.source === "Referral" ? <label className="grid gap-1.5 text-xs font-semibold">Whose Reference<input required value={form.referredBy || ""} maxLength={160} onChange={event => update("referredBy", event.target.value)} className="h-10 rounded-sm border border-border px-3" /></label> : null}
           {!customise ? <label className="grid gap-1.5 text-xs font-semibold">
             Status
             <select value={form.status} onChange={(event) => update("status", event.target.value)} className="h-10 rounded-sm border border-border px-3">
@@ -1154,5 +1139,9 @@ function getSourceClassName(source: EnquiryRecord["source"]): string {
       return "bg-amber-100 text-amber-700";
     case "Phone Call":
       return "bg-red-100 text-red-700";
+    case "Newspaper":
+    case "Social Media":
+    case "Referral":
+      return "bg-sky-100 text-sky-700";
   }
 }

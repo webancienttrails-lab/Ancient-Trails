@@ -80,7 +80,7 @@ test("optional fields can be omitted and tours without dates retain the announce
 
 function render(departures = [], error = "") {
   const { GroupEnquiryForm } = load([
-    tours[0].id, { adults: 1, children: 0, infants: 0 }, departures, false, error, false,
+    tours[0].id, "Website", { adults: 1, children: 0, infants: 0 }, departures, false, error, false,
   ]);
   return renderToStaticMarkup(React.createElement(GroupEnquiryForm, {
     tours, onClose() {}, async onSubmit() {},

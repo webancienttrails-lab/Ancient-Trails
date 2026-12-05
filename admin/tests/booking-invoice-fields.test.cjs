@@ -43,3 +43,18 @@ test("edit mode provides a labelled control with the current saved value", () =>
   assert.match(html, /Edited Traveller/);
   assert.match(html, /disabled=""/);
 });
+
+test("invoice and receipt labels and saved notes use updated wording without changing field keys", () => {
+  for (const [field, text] of [
+    ['label.Air___Train_fare', 'Air / Train fare (Included)'],
+    ['label.grandTotal', 'Total (Excluding Air / Train fare)'],
+    ['airfare.pending', 'Note: Air / Train fare charges are not included.'],
+    ['item.1.description', 'Air / Flight details'],
+  ]) {
+    const html = renderToStaticMarkup(React.createElement(BookingInvoiceEditorContext.Provider, {
+      value: { values: { [field]: text }, editing: false, disabled: false, onChange() {} },
+    }, React.createElement(BookingInvoiceText, { field }, 'Original')));
+    assert.match(html, text === 'Air / Flight details' ? /Flight \/ Train Details/ : /Flight \/ Train Charges/);
+    assert.doesNotMatch(html, /Air\s*\/\s*(Train|Flight)/i);
+  }
+});

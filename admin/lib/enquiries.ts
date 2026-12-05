@@ -1,7 +1,7 @@
 import { apiRequest } from "@/lib/api";
 import { getAdminSession } from "@/lib/admin-auth";
 
-export type EnquirySource = "Contact Form" | "Email" | "Phone Call" | "Website";
+export type EnquirySource = "Contact Form" | "Email" | "Phone Call" | "Website" | "Newspaper" | "Social Media" | "Referral";
 export type EnquiryStatus = "Closed" | "In Progress" | "New" | "Replied";
 
 export type AdminEnquiry = {
@@ -11,6 +11,8 @@ export type AdminEnquiry = {
   gender?: string;
   email: string;
   phone: string;
+  countryCode?: string;
+  referredBy?: string;
   subject: string;
   message: string;
   tourId?: string;
@@ -28,6 +30,29 @@ export type AdminEnquiry = {
 export type EnquiryPayload = Omit<AdminEnquiry, "id" | "enquiryReference" | "createdAt" | "updatedAt">;
 
 export type EnquiryCategory = "group" | "customise" | "normal";
+
+export function splitEnquiryPhone(enquiry: { phone: string; countryCode?: string }) {
+  const compact = enquiry.phone.replace(/[\s()-]/g, "");
+  const countryCode = enquiry.countryCode || (compact.startsWith("+")
+    ? compact.match(/^\+(1|7|20|27|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|[2-9]\d{2})/)?.[0] || ""
+    : /^\d{10}$/.test(compact) ? "+91" : "");
+  return { countryCode, phone: countryCode && compact.startsWith(countryCode) ? compact.slice(countryCode.length) : compact };
+}
+
+export function createEnquiryImportPayload(row: Record<string, unknown>): EnquiryPayload {
+  const read = (key: string) => String(row[key] ?? "").trim();
+  const rawCode = read("countrycode").replace(/^'/, "");
+  const contact = splitEnquiryPhone({ phone: read("phone").replace(/^'/, ""), countryCode: rawCode ? (rawCode.startsWith("+") ? rawCode : "+" + rawCode) : undefined });
+  const sources: EnquirySource[] = ["Website", "Contact Form", "Email", "Phone Call", "Newspaper", "Social Media", "Referral"];
+  const statuses: EnquiryStatus[] = ["New", "In Progress", "Replied", "Closed"];
+  return {
+    name: read("fullname") || read("name"), email: read("email"), ...contact, gender: read("gender"),
+    subject: read("subject") || read("tourname") || "Imported enquiry", message: read("message"),
+    referredBy: read("whosereference") || read("referredby"), socialMediaReferral: read("socialmediareferral"),
+    source: sources.find(value => value === read("source")) || "Website",
+    status: statuses.find(value => value === read("status")) || "New", tourId: read("tourid"), tourName: read("tourname"),
+  };
+}
 
 export function createCustomiseEnquiryPayload(form: EnquiryPayload, guests: { adults: number; children: number; infants: number }): EnquiryPayload {
   const whichTour = form.subject.trim();

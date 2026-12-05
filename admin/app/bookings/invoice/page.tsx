@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import {
   listAdminBookings,
   updateAdminBookingInvoice,
+  previewAdminBookingInvoice,
   listAdminBookingReceipts,
   type AdminBookingReceipt,
   type AdminBooking,
@@ -248,19 +249,11 @@ function getBookingDueAmount(booking: AdminBooking): number {
 }
 
 function isFullyPaidBooking(booking: AdminBooking): boolean {
-  const totalAmount = getBookingTotalAmount(booking);
-  const paidAmount = getBookingPaidAmount(booking);
-  const dueAmount = getBookingDueAmount(booking);
-
-  return Boolean(
-    booking.paymentStatus === "paid" &&
-      totalAmount > 0 &&
-      paidAmount >= totalAmount &&
-      dueAmount <= 0
-  );
+  return (getBookingTotalAmount(booking) > 0 || (booking.invoiceDiscount?.originalSubtotal || 0) > 0) && !["draft", "expired"].includes(booking.bookingStatus || "");
 }
 
 function getInvoiceNumber(booking: AdminBooking): string {
+  if (booking.invoiceNumber) return booking.invoiceNumber;
   const sourceDate = booking.paymentCapturedAt || booking.updatedAt || booking.createdAt;
   const year = new Date(sourceDate).getFullYear();
   const safeYear = Number.isFinite(year) ? year : new Date().getFullYear();
@@ -368,7 +361,7 @@ function createLineItems(booking: AdminBooking): InvoiceLineItem[] {
           ...roomItems,
           {
             amount: airFlightCharges,
-            description: "Airfare/Trainfare charges",
+            description: "Flight / Train Charges",
             quantity: 1,
             rate: airFlightCharges,
           },
@@ -376,7 +369,7 @@ function createLineItems(booking: AdminBooking): InvoiceLineItem[] {
       : roomItems;
   }
 
-  const subtotal = toMoney(booking.subtotal);
+  const subtotal = toMoney(booking.invoiceDiscount?.originalSubtotal ?? booking.subtotal);
 
   const items = [
     {
@@ -392,7 +385,7 @@ function createLineItems(booking: AdminBooking): InvoiceLineItem[] {
         ...items,
         {
           amount: airFlightCharges,
-          description: "Airfare/Trainfare charges",
+          description: "Flight / Train Charges",
           quantity: 1,
           rate: airFlightCharges,
         },
@@ -483,7 +476,12 @@ function InvoiceSheet({ booking, departure, destinationLabel, invoiceRef, tour, 
         <div className="mt-1 space-y-1 break-words">
           <p><InvoiceText field="customer.email">{`Email: ${primaryGuest?.email || "-"}`}</InvoiceText></p>
           <p><InvoiceText field="customer.phone">{`Phone: ${primaryGuest ? primaryGuest.countryCode + " " + primaryGuest.mobileNumber : "-"}`}</InvoiceText></p>
-          <p className="whitespace-pre-line"><InvoiceText field="customer.address">{primaryGuest?.address || "-"}</InvoiceText></p>
+          {!booking.invoiceBilling?.billingAddress ? <p className="whitespace-pre-line"><InvoiceText field="customer.address">{primaryGuest?.address || "-"}</InvoiceText></p> : null}
+          {booking.invoiceBilling?.companyName ? <p className="font-semibold">{booking.invoiceBilling.companyName}</p> : null}
+          {booking.invoiceBilling?.gstin ? <p>GSTIN: {booking.invoiceBilling.gstin}</p> : null}
+          {booking.invoiceBilling?.billingAddress ? <p className="whitespace-pre-line">{booking.invoiceBilling.billingAddress}</p> : null}
+          {booking.invoiceBilling?.state ? <p>{booking.invoiceBilling.state} ({booking.invoiceBilling.stateCode})</p> : null}
+          {booking.invoiceBilling?.stateCode ? <p>Place of supply: {booking.invoiceBilling.placeOfSupply}</p> : null}
         </div>
       </InvoiceSection>
     </div>
@@ -521,12 +519,20 @@ function InvoiceSheet({ booking, departure, destinationLabel, invoiceRef, tour, 
           <InvoiceField label="Total Received Through This Receipt" value={formatCurrency(receipt.totalPaid, receipt.currency, true)} />
           <InvoiceField label="Balance Against Current Total" value={formatCurrency(receipt.balanceAfterPayment, receipt.currency, true)} />
         </> : <>
+        {booking.invoiceDiscount?.amount ? <>
+          <InvoiceField label="Package Subtotal" value={formatCurrency(booking.invoiceDiscount.originalSubtotal, currency)} />
+          <InvoiceField label={booking.invoiceDiscount.type === "percentage" ? `Discount (${booking.invoiceDiscount.value}%)` : "Discount"} value={`- ${formatCurrency(booking.invoiceDiscount.amount, currency)}`} />
+        </> : null}
         <InvoiceField label="Subtotal (Taxable Value)" value={formatCurrency(subtotal, currency)} />
-        <InvoiceField label={"GST (" + gstPercentage + "%)"} value={formatCurrency(gstAmount, currency)} />
+        {booking.invoiceBilling?.stateCode ? booking.invoiceBilling.gstTreatment === "inter_state" ?
+          <InvoiceField label={`IGST (${gstPercentage}%)`} value={formatCurrency(gstAmount, currency)} /> : <>
+            <InvoiceField label={`CGST (${gstPercentage / 2}%)`} value={formatCurrency(Math.round(gstAmount / 2), currency)} />
+            <InvoiceField label={`SGST (${gstPercentage / 2}%)`} value={formatCurrency(gstAmount - Math.round(gstAmount / 2), currency)} />
+          </> : <InvoiceField label={"GST (" + gstPercentage + "%)"} value={formatCurrency(gstAmount, currency)} />}
         {booking.tcsApplicable ? <InvoiceField label={`TCS (${booking.tcsPercentage ?? 2}%)`} value={formatCurrency(booking.tcsAmount || 0, currency)} /> : null}
-        <InvoiceField label="Package Total (Excluding TCS)" value={formatCurrency(booking.packageTotal ?? subtotal + gstAmount, currency)} />
-        {airFlightCharges > 0 ? <InvoiceField label={booking.airfareIncludedInTotal ? "Airfare (Included)" : "Additional Airfare"} value={formatCurrency(airFlightCharges, currency)} /> : null}
-        <div className="flex justify-between gap-4 border-t border-border pt-3"><span className="font-bold"><InvoiceText field="label.grandTotal">{booking.airfareExcluded && !booking.airfareAddedAt && !airFlightCharges ? "Total (Excluding Airfare)" : "Total Payable"}</InvoiceText></span><strong className="min-w-0 text-[18px] text-primary"><InvoiceText field="grandTotal">{formatCurrency(grandTotal, currency)}</InvoiceText></strong></div>
+        <InvoiceField label="Package Total" value={formatCurrency(booking.packageTotal ?? subtotal + gstAmount, currency)} />
+        {airFlightCharges > 0 ? <InvoiceField label={booking.airfareIncludedInTotal ? "Flight / Train Charges (Included)" : "Additional Flight / Train Charges"} value={formatCurrency(airFlightCharges, currency)} /> : null}
+        <div className="flex justify-between gap-4 border-t border-border pt-3"><span className="font-bold"><InvoiceText field="label.grandTotal">{booking.airfareExcluded && !booking.airfareAddedAt && !airFlightCharges ? "Total (Excluding Flight / Train Charges)" : "Total Payable"}</InvoiceText></span><strong className="min-w-0 text-[18px] text-primary"><InvoiceText field="grandTotal">{formatCurrency(grandTotal, currency)}</InvoiceText></strong></div>
         <InvoiceField label="Amount Paid" value={formatCurrency(amountPaid, currency)} />
         <InvoiceField label="Balance Due" value={formatCurrency(balanceDue, currency)} />
         {amountPaid > grandTotal ? <InvoiceField label="Refund Due" value={formatCurrency(amountPaid - grandTotal, currency)} /> : null}
@@ -538,14 +544,14 @@ function InvoiceSheet({ booking, departure, destinationLabel, invoiceRef, tour, 
         <p><InvoiceText field="label.paymentMode">Mode:</InvoiceText> <strong><InvoiceText field="payment.mode">{receipt?.method || getPaymentMethodLabel(booking).replace(/^Paid via /, "")}</InvoiceText></strong></p>
         <p className="break-all"><InvoiceText field="payment.transaction">{`Transaction ID: ${receipt ? receipt.transactionId || "Recorded by Ancient Trails" : booking.paymentId || booking.paymentOrderId || "-"}`}</InvoiceText></p>
         <p><InvoiceText field="payment.date">{`Payment Date: ${receipt ? receipt.paidAt ? formatDateTime(receipt.paidAt) : "Not recorded" : formatDateTime(booking.paymentCapturedAt || booking.updatedAt)}`}</InvoiceText></p>
-        <p><InvoiceText field="label.paymentStatus">Payment Status:</InvoiceText> <strong className="text-emerald-800"><InvoiceText field="payment.status">{receipt ? "PAYMENT RECEIVED" : "FULLY PAID"}</InvoiceText></strong></p>
+        <p><InvoiceText field="label.paymentStatus">Payment Status:</InvoiceText> <strong className="text-emerald-800"><InvoiceText field="payment.status">{receipt ? "PAYMENT RECEIVED" : balanceDue > 0 ? amountPaid > 0 ? "PART PAID" : "PAYMENT PENDING" : "FULLY PAID"}</InvoiceText></strong></p>
       </InvoiceSection>
       <section className="flex min-h-[110px] flex-col justify-between rounded-[8px] border border-border p-4 text-right">
         <p className="font-semibold text-slate-900"><InvoiceText field="signatory.company">For Ancient Trails</InvoiceText></p>
         <p className="mt-10 border-t border-border pt-2"><InvoiceText field="signatory.name">Authorized Signatory</InvoiceText></p>
       </section>
     </div>
-    <p className="mt-4 text-center text-[10px] text-slate-500"><InvoiceText field="footer">Thank you for travelling with Ancient Trails.</InvoiceText></p>
+    <p className="mt-4 text-center text-[10px] text-slate-500"><InvoiceText field="footer">Thank you for travelling with Ancient Trails.</InvoiceText><span className="block">This is a computer-generated document and does not require a physical signature.</span></p>
   </article>;
 }
 
@@ -590,9 +596,31 @@ function BookingInvoiceContent() {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [invoiceDraft, setInvoiceDraft] = useState<Record<string, string>>({});
+  const [discountType, setDiscountType] = useState<"fixed" | "percentage">("fixed");
+  const [discountValue, setDiscountValue] = useState("0");
+  const [billingDraft, setBillingDraft] = useState({ companyName: "", gstin: "", billingAddress: "", state: "", stateCode: "" });
+  const [invoicePreview, setInvoicePreview] = useState<AdminBooking | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const [isPreviewing, setIsPreviewing] = useState(false);
   const [receipts, setReceipts] = useState<AdminBookingReceipt[]>([]);
   const [selectedReceiptId, setSelectedReceiptId] = useState("");
   const selectedReceipt = receipts.find((item) => item.id === selectedReceiptId) || receipts[0];
+
+  useEffect(() => {
+    if (!isEditing || !bookingId) return;
+    let current = true;
+    setIsPreviewing(true);
+    const timer = window.setTimeout(() => {
+      if (discountValue === "" || !Number.isFinite(Number(discountValue))) {
+        setPreviewError("Enter a valid discount amount"); setIsPreviewing(false); return;
+      }
+      previewAdminBookingInvoice(bookingId, {}, { discount: { type: discountType, value: Number(discountValue) }, billing: billingDraft })
+        .then(response => { if (current) { setInvoicePreview(response.data.booking); setPreviewError(""); } })
+        .catch(error => { if (current) { setInvoicePreview(null); setPreviewError(error instanceof Error ? error.message : "Check invoice details"); } })
+        .finally(() => { if (current) setIsPreviewing(false); });
+    }, 350);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [isEditing, bookingId, discountType, discountValue, billingDraft]);
 
   useEffect(() => {
     let isMounted = true;
@@ -677,13 +705,14 @@ function BookingInvoiceContent() {
   }
 
   async function saveInvoice() {
-    if (!booking || isSaving) return;
+    if (!booking || isSaving || isPreviewing || previewError) return;
+    if (!window.confirm("Save this invoice and update the booking balance? Recorded payments stay unchanged; no automatic refund will be issued.")) return;
     setIsSaving(true);
     try {
-      const response = await updateAdminBookingInvoice(booking.id, invoiceDraft);
-      setBookings((current) => current.map((item) => item.id === booking.id ? { ...item, invoiceOverrides: response.data.invoiceOverrides } : item));
+      const response = await updateAdminBookingInvoice(booking.id, invoiceDraft, { discount: { type: discountType, value: Number(discountValue) }, billing: billingDraft });
+      setBookings((current) => current.map((item) => item.id === booking.id ? response.data.booking || { ...item, invoiceOverrides: response.data.invoiceOverrides } : item));
       setIsEditing(false);
-      toast.success("Invoice saved", "Your changes will appear in the downloaded invoice.");
+      toast.success("Invoice saved", "The invoice and outstanding booking balance are updated.");
     } catch (error) {
       toast.error("Invoice not saved", error instanceof Error ? error.message : "Please try again.");
     } finally {
@@ -701,7 +730,7 @@ function BookingInvoiceContent() {
     setIsDownloading(true);
 
     const invoiceElement = invoiceRef.current;
-    const invoiceNumber = (receipt?.receiptNumber || booking.invoiceOverrides?.invoiceNumber || getInvoiceNumber(booking)).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100);
+    const invoiceNumber = (receipt?.receiptNumber || booking.invoiceNumber || booking.invoiceOverrides?.invoiceNumber || getInvoiceNumber(booking)).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100);
     const previousScrollY = window.scrollY;
 
     try {
@@ -785,8 +814,12 @@ function BookingInvoiceContent() {
             <div className="flex flex-wrap items-center gap-2">
               {!receiptsMode ? isEditing ? <>
                 <Button type="button" variant="outline" disabled={isSaving} onClick={() => { setIsEditing(false); setInvoiceDraft({}); }} className="h-10 rounded-sm px-4 text-xs font-bold"><X className="size-4" />Cancel</Button>
-                <Button type="button" disabled={isSaving} onClick={saveInvoice} className="h-10 rounded-sm px-4 text-xs font-bold"><Save className="size-4" />{isSaving ? "Saving..." : "Save Invoice"}</Button>
-              </> : <Button type="button" variant="outline" disabled={isDownloading} onClick={() => { setInvoiceDraft({ ...booking.invoiceOverrides }); setIsEditing(true); }} className="h-10 rounded-sm px-4 text-xs font-bold"><Pencil className="size-4" />Edit Invoice</Button> : null}
+                <Button type="button" disabled={isSaving || isPreviewing || Boolean(previewError)} onClick={saveInvoice} className="h-10 rounded-sm px-4 text-xs font-bold"><Save className="size-4" />{isSaving ? "Saving..." : "Save Invoice"}</Button>
+              </> : <Button type="button" variant="outline" disabled={isDownloading || booking.bookingStatus === "cancelled"} onClick={() => {
+                setInvoiceDraft({ ...booking.invoiceOverrides }); setDiscountType(booking.invoiceDiscount?.type || "fixed"); setDiscountValue(String(booking.invoiceDiscount?.value || 0));
+                setBillingDraft({ companyName: booking.invoiceBilling?.companyName || "", gstin: booking.invoiceBilling?.gstin || "", billingAddress: booking.invoiceBilling?.billingAddress || "", state: booking.invoiceBilling?.state || "", stateCode: booking.invoiceBilling?.stateCode || "" });
+                setInvoicePreview(null); setPreviewError(""); setIsEditing(true);
+              }} className="h-10 rounded-sm px-4 text-xs font-bold"><Pencil className="size-4" />Edit Invoice</Button> : null}
             <Button
               type="button"
               onClick={() => downloadInvoice()}
@@ -819,7 +852,7 @@ function BookingInvoiceContent() {
 
         {!isLoading && !loadError && booking && !receiptsMode && !isFullyPaidBooking(booking) ? (
           <ErrorPanel
-            message="Invoice is available only after the booking is fully paid."
+            message="Invoices are unavailable for draft or expired bookings."
             onBack={goBack}
           />
         ) : null}
@@ -845,9 +878,16 @@ function BookingInvoiceContent() {
             disabled: isSaving,
             onChange: (field, value) => setInvoiceDraft((current) => ({ ...current, [field]: value })),
           }}>
-          {isEditing ? <p className="admin-invoice-screen-actions rounded-sm border border-border bg-white px-4 py-3 text-sm text-foreground/70">Edit the invoice fields below, then save. Invoice amounts are edited individually; booking and payment records stay unchanged.</p> : null}
+          {isEditing ? <section className="admin-invoice-screen-actions grid gap-4 rounded-sm border border-border bg-white p-5 sm:grid-cols-2">
+            <label className="grid gap-2 text-sm">Discount type<select disabled={isSaving} value={discountType} onChange={event => setDiscountType(event.target.value as "fixed" | "percentage")} className="h-11 rounded-md border border-border px-3"><option value="fixed">Fixed amount (₹)</option><option value="percentage">Percentage (%)</option></select></label>
+            <label className="grid gap-2 text-sm">Discount value<input disabled={isSaving} type="number" min={0} max={discountType === "percentage" ? 100 : booking.invoiceDiscount?.originalSubtotal ?? booking.subtotal ?? 0} step="0.01" value={discountValue} onChange={event => setDiscountValue(event.target.value)} className="h-11 rounded-md border border-border px-3" /></label>
+            {([['companyName', 'Company name'], ['gstin', 'Client GSTIN'], ['billingAddress', 'Billing address'], ['state', 'State / Union territory'], ['stateCode', 'State code']] as const).map(([field, label]) => <label key={field} className="grid gap-2 text-sm">{label} (optional)<input disabled={isSaving} value={billingDraft[field]} maxLength={field === 'gstin' ? 15 : field === 'stateCode' ? 2 : field === 'billingAddress' ? 1000 : 200} onChange={event => setBillingDraft(current => ({ ...current, [field]: field === 'gstin' ? event.target.value.toUpperCase() : event.target.value }))} className="h-11 rounded-md border border-border px-3" /></label>)}
+            <p className="text-sm text-foreground/65 sm:col-span-2">Discounts reduce the package taxable value. Separate flight/train charges and recorded payments are preserved.</p>
+            {isPreviewing ? <p role="status" className="text-sm">Calculating totals…</p> : null}
+            {previewError ? <p role="alert" className="text-sm text-red-700 sm:col-span-2">{previewError}</p> : null}
+          </section> : null}
           <InvoiceSheet
-            booking={booking}
+            booking={isEditing && invoicePreview ? invoicePreview : booking}
             departure={departure}
             destinationLabel={destinationLabel}
             contact={contact}

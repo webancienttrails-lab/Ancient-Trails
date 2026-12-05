@@ -730,7 +730,7 @@ function UserDetailsDialog({ user, mode, onClose, onUserUpdated }: {
               <div className="grid grid-cols-2 gap-2">{adminTabOptions.map((tab) => <label key={tab.key} className="flex items-center gap-2 rounded-sm border border-border px-3 py-2 text-xs font-medium"><input type="checkbox" checked={adminTabs.includes(tab.key)} disabled={isSaving} onChange={(event) => setAdminTabs(current => event.target.checked ? [...current, tab.key] : current.filter(key => key !== tab.key))} className="size-4 accent-primary" />{tab.label}</label>)}</div>
             </fieldset>
             <label className="grid gap-1.5 text-xs font-semibold">New Password (optional)
-              <input type="password" minLength={12} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} disabled={isSaving} className="h-10 rounded-sm border border-border px-3 text-sm font-normal" />
+              <input type="password" minLength={8} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} disabled={isSaving} className="h-10 rounded-sm border border-border px-3 text-sm font-normal" />
               <span className="font-normal text-foreground/60">Leave blank to keep the current password.</span>
             </label>
           </> : null}

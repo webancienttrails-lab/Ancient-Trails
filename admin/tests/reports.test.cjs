@@ -47,10 +47,11 @@ test('Reports renders empty, loading and failure states without presenting inven
   const empty={days:30,currency:'INR',period:{start:'2026-10-01',end:'2026-10-31'},metrics:{revenue:emptyMetric,bookings:emptyMetric,openEnquiries:emptyMetric,travellers:emptyMetric},trend:[],categories:[],topTours:[],pipeline:[],enquiryTotal:0,closedPercentage:0,excludedCurrencyBookings:0};
   for(const [name,result] of [['loading',{days:30,data:null,error:''}],['error',{days:30,data:null,error:'Connection failed'}],['empty',{days:30,data:empty,error:''}]]){
     let cursor=0;const exports={};
-    vm.runInNewContext(code,{exports,Intl,Date,require:module=>module==='react'?{...React,useEffect(){},useState:initial=>[cursor++===2?result:initial,()=>{}]}:module==='@/components/admin-dashboard/admin-dashboard-shell'?{AdminDashboardShell:({children})=>React.createElement('main',null,children)}:module==='@/lib/reports'?{reportPeriods:[{days:30,label:'Last 30 days'}]}:module.endsWith('.css')?{__esModule:true,default:new Proxy({},{get:(_,key)=>String(key)})}:require(module)});
+    const states=['2026-12',0,result.data,[],[],result.error,'','all','all',false,null,name==='loading'];
+    vm.runInNewContext(code,{exports,Intl,Date,require:module=>module==='react'?{...React,useEffect(){},useState:initial=>[states[cursor++],()=>{}]}:module==='@/components/admin-dashboard/admin-dashboard-shell'?{AdminDashboardShell:({children})=>React.createElement('main',null,children)}:module==='@/lib/reports'?{currentReportMonth:()=> '2026-12',getReportMonths:()=>[{value:'2026-12',label:'December 2026'}]}:module.endsWith('.css')?{__esModule:true,default:new Proxy({},{get:(_,key)=>String(key)})}:require(module)});
     const html=renderToStaticMarkup(React.createElement(exports.default));
-    if(name==='loading'){assert.match(html,/Loading reports/);assert.match(html,/disabled=""/);assert.doesNotMatch(html,/₹0/);}
+    if(name==='loading'){assert.match(html,/Loading invoice records/);assert.match(html,/disabled=""/);assert.doesNotMatch(html,/₹0/);}
     if(name==='error'){assert.match(html,/Connection failed/);assert.match(html,/Retry/);assert.match(html,/disabled=""/);assert.doesNotMatch(html,/₹0/);}
-    if(name==='empty'){assert.match(html,/₹0/);assert.match(html,/No bookings or verified revenue/);assert.match(html,/No enquiries/);assert.doesNotMatch(html,/disabled=""/);}
+    if(name==='empty'){assert.match(html,/₹0/);assert.match(html,/No invoices match/);assert.match(html,/disabled=""/);}
   }
 });

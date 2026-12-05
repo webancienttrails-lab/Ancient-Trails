@@ -224,7 +224,7 @@ export function AdminSaveReminder() {
       const unsavedForm = getUnsavedForm();
 
       if (unsavedForm && getNavigationLink(event.target)) {
-        blockUntilSaved(event, unsavedForm);
+        delete unsavedForm.dataset.adminUnsaved;
         return;
       }
 

@@ -214,6 +214,8 @@ const emptyTourForm: TourFormState = {
   bannerImage: "",
   galleryImages: "",
   video: "",
+  travelRouteVideo: "",
+  exCity: "",
 };
 
 const fallbackTourTypeOptions = ["Domestic", "International"];
@@ -317,6 +319,12 @@ function getDestinationNameList(
   );
 }
 
+function sortToursById(tours: AdminTour[]) {
+  return [...tours].sort((left, right) =>
+    left.tourId.localeCompare(right.tourId, "en", { numeric: true, sensitivity: "base" })
+  );
+}
+
 function createTourPayload(form: TourFormState): TourPayload {
   const destinationIds = normalizeDestinationIds(form.destinationIds);
 
@@ -347,11 +355,14 @@ function createTourPayload(form: TourFormState): TourPayload {
     bannerImage: form.bannerImage.trim(),
     galleryImages: parseTextList(form.galleryImages),
     video: form.video.trim(),
+    travelRouteVideo: form.travelRouteVideo.trim(),
+    exCity: form.exCity.trim(),
   };
 }
 
 function createDeparturePayload(
-  form: DepartureFormState
+  form: DepartureFormState,
+  isCustomise = false
 ): TourDeparturePayload {
   const isComingSoon = form.status === "coming_soon";
 
@@ -361,9 +372,10 @@ function createDeparturePayload(
     destinationId: form.destinationId.trim() || undefined,
     departureDate: isComingSoon || !form.departureDate ? null : form.departureDate,
     returnDate: isComingSoon || !form.returnDate ? null : form.returnDate,
-    totalSeats:
-      Number(form.totalSeats) || Number(form.seatsAvailable) || 0,
-    seatsAvailable: Number(form.seatsAvailable) || 0,
+    ...(!isCustomise ? {
+      totalSeats: Number(form.totalSeats) || Number(form.seatsAvailable) || 0,
+      seatsAvailable: Number(form.seatsAvailable) || 0,
+    } : {}),
     priceAdult: Number(form.priceAdult) || 0,
     priceExtraBed: Number(form.priceExtraBed) || 0,
     priceChildWithoutExtraBed:
@@ -440,6 +452,8 @@ function tourToForm(tour: AdminTour): TourFormState {
     bannerImage: tour.bannerImage,
     galleryImages: tour.galleryImages.join("\n"),
     video: tour.video,
+    travelRouteVideo: tour.travelRouteVideo || "",
+    exCity: tour.exCity || "",
   };
 }
 
@@ -852,7 +866,7 @@ function ToursPageContent() {
           if (routeState.mode === "add") {
             if (routeState.type === "tour") {
               setSelectedTour(null);
-              setTourForm(emptyTourForm);
+              setTourForm({ ...emptyTourForm, tourId: toursResponse.data.nextTourId || "" });
               setTourSheetMode("add");
             } else if (routeState.type === "departure") {
               setSelectedDeparture(null);
@@ -928,18 +942,19 @@ function ToursPageContent() {
   }, [routeState, toast, tourScope, listAdminTours, listAdminTourDepartures, listAdminTourItineraries]);
 
   const tourMetrics = useMemo(
-    () => createTourMetrics(tours, departures),
-    [departures, tours]
+    () => createTourMetrics(tours, departures).filter(metric => !isCustomise || metric.label !== "Seats"),
+    [departures, tours, isCustomise]
   );
 
   const filteredTours = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
+    const sortedTours = sortToursById(tours);
 
     if (!query || activeTab !== "master") {
-      return tours;
+      return sortedTours;
     }
 
-    return tours.filter((tour) =>
+    return sortedTours.filter((tour) =>
       [
         tour.tourId,
         tour.tourName,
@@ -1029,6 +1044,7 @@ function ToursPageContent() {
     field: K,
     value: TourFormState[K]
   ) {
+    if (field === "tourId") return;
     setTourForm((currentForm) => ({
       ...currentForm,
       ...(field === "destinationIds"
@@ -1386,7 +1402,7 @@ function ToursPageContent() {
 
     setIsSavingDeparture(true);
 
-    const payload = createDeparturePayload(departureForm);
+    const payload = createDeparturePayload(departureForm, isCustomise);
 
     try {
       if (departureSheetMode === "edit" && selectedDeparture) {
@@ -1643,6 +1659,7 @@ function ToursPageContent() {
           {routeState.type === "departure" &&
           departureSheetMode ? (
             <DepartureFormDialog
+              isCustomise={isCustomise}
               errors={departureErrors}
               form={departureForm}
               isBusy={isSavingDeparture}
@@ -1730,7 +1747,7 @@ function ToursPageContent() {
 
         <section
           data-admin-metric-grid
-          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+          className={cn("grid gap-3 sm:grid-cols-2", isCustomise ? "xl:grid-cols-3" : "xl:grid-cols-4")}
         >
           {tourMetrics.map((metric) => (
             <TourMetricCard key={metric.label} metric={metric} />
@@ -1779,6 +1796,7 @@ function ToursPageContent() {
             />
           ) : (
             <TourDepartureTable
+              isCustomise={isCustomise}
               departures={filteredDepartures}
               isDeletingDepartureId={isDeletingDepartureId}
               isLoading={isLoadingTours}
@@ -1823,6 +1841,7 @@ function ToursPageContent() {
       />
 
       <DepartureFormDialog
+        isCustomise={isCustomise}
         errors={departureErrors}
         form={departureForm}
         isBusy={isSavingDeparture}
@@ -2204,6 +2223,7 @@ function TourMasterTable({
 }
 
 function TourDepartureTable({
+  isCustomise = false,
   departures,
   selectedDepartureIds,
   onToggleSelection,
@@ -2216,6 +2236,7 @@ function TourDepartureTable({
   totalCount,
   tourNameById,
 }: {
+  isCustomise?: boolean;
   departures: AdminTourDeparture[];
   selectedDepartureIds: string[];
   onToggleSelection: (id: string) => void;
@@ -2237,7 +2258,7 @@ function TourDepartureTable({
             <col className="w-[12%]" />
             <col className="w-[20%]" />
             <col className="w-[16%]" />
-            <col className="w-[8%]" />
+            {!isCustomise ? <col className="w-[8%]" /> : null}
             <col className="w-[14%]" />
             <col className="w-[13%]" />
             <col className="w-[11%]" />
@@ -2249,7 +2270,7 @@ function TourDepartureTable({
               <th className="px-2 py-3 font-bold">Departure ID</th>
               <th className="px-2 py-3 font-bold">Tour</th>
               <th className="px-2 py-3 font-bold">Dates</th>
-              <th className="px-2 py-3 font-bold">Seats</th>
+              {!isCustomise ? <th className="px-2 py-3 font-bold">Seats</th> : null}
               <th className="px-2 py-3 font-bold">Price</th>
               <th className="px-2 py-3 font-bold">Deposit</th>
               <th className="px-2 py-3 font-bold">Deadline</th>
@@ -2261,7 +2282,7 @@ function TourDepartureTable({
               <tr>
                 <td
                   className="px-5 py-8 text-center text-xs text-foreground/55"
-                  colSpan={9}
+                  colSpan={isCustomise ? 8 : 9}
                 >
                   Loading departures...
                 </td>
@@ -2272,7 +2293,7 @@ function TourDepartureTable({
               <tr>
                 <td
                   className="px-5 py-8 text-center text-xs text-foreground/55"
-                  colSpan={9}
+                  colSpan={isCustomise ? 8 : 9}
                 >
                   No tour departures added yet.
                 </td>
@@ -2329,7 +2350,7 @@ function TourDepartureTable({
                         Return {formatDate(departure.returnDate)}
                       </span>
                     </td>
-                    <td
+                    {!isCustomise ? <td
                       data-label="Seats"
                       className="px-2 py-3 text-xs font-semibold text-foreground/70"
                     >
@@ -2337,7 +2358,7 @@ function TourDepartureTable({
                       <span className="mt-1 block font-medium text-foreground/45">
                         of {departure.totalSeats || departure.seatsAvailable}
                       </span>
-                    </td>
+                    </td> : null}
                     <td
                       data-label="Price"
                       className="px-2 py-3 text-xs text-foreground/70"
@@ -2622,12 +2643,12 @@ function TourFormDialog({
             <FormField label="Tour ID" required>
               <input
                 required
-                readOnly={isReadOnly}
+                readOnly
                 value={form.tourId}
-                onChange={(event) => onUpdate("tourId", event.target.value)}
                 className={inputClassName}
-                placeholder="AT-TOUR-001"
+                placeholder="Assigned automatically"
               />
+              {!isReadOnly ? <p className="text-xs text-muted-foreground">Automatically assigned when the tour is saved.</p> : null}
             </FormField>
 
             <FormField label="Tour Name" required>
@@ -2680,6 +2701,17 @@ function TourFormDialog({
                 onChange={(event) => onUpdate("durationDn", event.target.value)}
                 className={inputClassName}
                 placeholder="5D/4N"
+              />
+            </FormField>
+
+            <FormField label="Ex-City">
+              <input
+                readOnly={isReadOnly}
+                value={form.exCity}
+                onChange={(event) => onUpdate("exCity", event.target.value)}
+                className={inputClassName}
+                placeholder="Tour departure city"
+                maxLength={120}
               />
             </FormField>
 
@@ -2936,6 +2968,24 @@ function TourFormDialog({
                 onRemove={!isReadOnly ? onRemoveVideo : undefined}
               />
             </FormField>
+
+            <FormField className="sm:col-span-2" label="Travel Route YouTube Link">
+              <input
+                readOnly={isReadOnly}
+                value={form.travelRouteVideo}
+                onChange={(event) => onUpdate("travelRouteVideo", event.target.value)}
+                className={inputClassName}
+                placeholder="https://www.youtube.com/watch?v=..."
+                type="url"
+                maxLength={500}
+              />
+              <p className="text-sm text-muted-foreground">Shown below Need Help on this tour&apos;s page.</p>
+              <YoutubeLinkPreview
+                source={form.travelRouteVideo}
+                label="travel route YouTube link"
+                onRemove={!isReadOnly ? () => onUpdate("travelRouteVideo", "") : undefined}
+              />
+            </FormField>
           </div>
 
           {!isReadOnly ? (
@@ -2992,6 +3042,7 @@ function NeedToKnowEditor({
 }
 
 function DepartureFormDialog({
+  isCustomise = false,
   form,
   errors,
   isBusy,
@@ -3003,6 +3054,7 @@ function DepartureFormDialog({
   onUpdate,
   tours,
 }: {
+  isCustomise?: boolean;
   form: DepartureFormState;
   errors: Record<string, string>;
   isBusy: boolean;
@@ -3217,7 +3269,7 @@ function DepartureFormDialog({
               />
             </FormField>
 
-            <FormField label="Total Seats">
+            {!isCustomise ? <><FormField label="Total Seats">
               <input
                 min={0}
                 readOnly={isReadOnly}
@@ -3241,7 +3293,7 @@ function DepartureFormDialog({
                 }
                 className={inputClassName}
               />
-            </FormField>
+            </FormField></> : null}
 
             <FormField error={errors.priceAdult} label="Adult Price">
               <input
@@ -3361,9 +3413,9 @@ function DepartureFormDialog({
               />
             </FormField>
 
-            <FormField error={errors.bookingDeadline} label="Booking Deadline" required={!isComingSoon}>
+            <FormField error={errors.bookingDeadline} label={isCustomise ? "Booking Cutoff (reference only)" : "Booking Deadline"} required={!isComingSoon && !isCustomise}>
               <DatePicker
-                required={!isComingSoon}
+                required={!isComingSoon && !isCustomise}
                 readOnly={isReadOnly}
                 value={form.bookingDeadline}
                 onChange={(value) => onUpdate("bookingDeadline", value)}
@@ -4002,9 +4054,11 @@ function ImagePreviewGrid({
 function YoutubeLinkPreview({
   onRemove,
   source,
+  label = "tour expert YouTube link",
 }: {
   onRemove?: () => void;
   source: string;
+  label?: string;
 }) {
   const trimmedSource = source.trim();
 
@@ -4026,7 +4080,7 @@ function YoutubeLinkPreview({
           type="button"
           onClick={onRemove}
           className="absolute right-1.5 top-1.5 z-10 grid size-6 place-items-center rounded-sm border border-white/70 bg-white/95 text-foreground shadow-sm transition-colors hover:border-primary hover:text-primary"
-          aria-label="Remove tour expert YouTube link"
+          aria-label={`Remove ${label}`}
         >
           <X className="size-3.5" />
         </button>

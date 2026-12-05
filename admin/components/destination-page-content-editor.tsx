@@ -16,9 +16,9 @@ export function DestinationPageContentEditor({ value = {}, readOnly, disabled, o
   const [uploading, setUploading] = useState<string | null>(null);
   const [error, setError] = useState("");
   function update<K extends keyof DestinationPageContent>(key: K, next: DestinationPageContent[K]) { onChange({ ...value, [key]: next }); }
-  const field = (key: TextKey, label: string, multiline = false) => <label key={key} className="grid content-start gap-2 text-xs font-semibold text-foreground/70">
+  const field = (key: TextKey, label: string, multiline = false) => <label key={key} className={`grid min-w-0 content-start gap-2 text-xs font-semibold text-foreground/70${key === "closingQuote" ? " sm:col-span-2" : ""}`}>
     {label}
-    {multiline ? <textarea rows={3} readOnly={readOnly} value={value[key] || ""} onChange={event => update(key, event.target.value)} className={inputClass} />
+    {multiline ? <textarea rows={key === "closingQuote" ? 5 : 3} readOnly={readOnly} value={value[key] || ""} onChange={event => update(key, event.target.value)} className={inputClass} />
       : <input readOnly={readOnly} value={value[key] || ""} onChange={event => update(key, event.target.value)} className={inputClass} />}
   </label>;
   async function upload(file: File, label: string, apply: (url: string) => void) {
