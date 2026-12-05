@@ -41,6 +41,10 @@ function getExpertRole(expert: PublicExpert) {
   return expert.expertiseTags[0] || expert.qualifications[0] || "Heritage Expert";
 }
 
+function isGirinathBharade(expert: PublicExpert) {
+  return /\bgirinath\s+bharade\b/i.test(expert.fullName);
+}
+
 function getExpertBio(expert: PublicExpert) {
   return (
     expert.fullBiography ||
@@ -200,7 +204,7 @@ function ExpertTextPanel({ expert }: { expert: PublicExpert }) {
           render={<Link href={getToursHref({ search: expert.fullName })} />}
           className="mt-6 h-11 w-full min-w-0 justify-between gap-4 px-5 text-[15px] font-normal sm:w-auto sm:gap-6 sm:px-6 sm:text-button lg:min-w-[210px]"
         >
-          Explore Their Tours
+          {isGirinathBharade(expert) ? "Explore His Tours" : "Explore Their Tours"}
           <ButtonArrow className="brightness-0 invert group-hover/button:brightness-100 group-hover/button:invert-0" />
         </Button>
       </div>
@@ -284,6 +288,14 @@ export function ExpertsPage() {
   const [experts, setExperts] = useState<PublicExpert[]>(fallbackExperts);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const orderedExperts = useMemo(
+    () => experts
+      .map((expert, index) => ({ expert, index }))
+      .sort((left, right) =>
+        Number(isGirinathBharade(right.expert)) - Number(isGirinathBharade(left.expert))
+      ),
+    [experts]
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -376,7 +388,7 @@ export function ExpertsPage() {
 
         <div className="mt-7 grid gap-6">
           {experts.length > 0 ? (
-            experts.map((expert, index) => (
+            orderedExperts.map(({ expert, index }) => (
               <ExpertCard
                 key={expert.id || expert.expertId || expert.fullName}
                 expert={expert}
