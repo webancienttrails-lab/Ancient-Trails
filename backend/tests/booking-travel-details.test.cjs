@@ -39,6 +39,19 @@ test('flight details support multiple legs and can be explicitly cleared', () =>
   assert.deepEqual(bookingTravelDetailsSchema.parse({ flightDetails: [] }), { flightDetails: [] });
 });
 
+test('multiple hotels and mixed flight/train legs are saved together', async t => {
+  const booking = fixture();
+  const payload = { hotelDetails: [hotel, { ...hotel, hotel: 'Second Hotel' }], flightDetails: [flight, { ...flight, transportType: 'train', airline: 'Hampi Express' }] };
+  t.mock.method(Booking, 'findOneAndUpdate', async (_, update) => { Object.assign(booking, update.$set); return booking; });
+  const res = { json(value) { this.body = value; } };
+  await updateBookingTravelDetails({ params: { id: booking.id }, body: payload }, res);
+  assert.equal(res.body.data.booking.hotelDetails.length, 2);
+  assert.equal(res.body.data.booking.flightDetails[0].transportType, 'flight');
+  assert.equal(res.body.data.booking.flightDetails[1].transportType, 'train');
+  assert.equal(res.body.data.booking.grandTotal, 50000);
+  assert.equal(bookingTravelDetailsSchema.safeParse({ flightDetails: [{ ...flight, transportType: 'bus' }] }).success, false);
+});
+
 test('invalid counts, dates, oversized lists and payment changes are rejected', () => {
   for (const payload of [{}, { grandTotal: 1 }, { hotelDetails: [{ ...hotel, nights: 0 }] }, { hotelDetails: [{ ...hotel, hotel: ' ' }] }, { flightDetails: [{ ...flight, seats: 1.5 }] }, { flightDetails: [{ ...flight, dateTime: '2026-02-30T09:30' }] }, { hotelDetails: Array(51).fill(hotel) }]) {
     assert.equal(bookingTravelDetailsSchema.safeParse(payload).success, false);

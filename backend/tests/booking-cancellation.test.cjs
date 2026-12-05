@@ -114,6 +114,16 @@ test("expired bookings cannot be cancelled or release seats again", async t => {
   assert.deepEqual(state.counts(), { savedBooking: 0, savedDeparture: 0 });
 });
 
+test("whole-booking cancellation after a partial cancellation releases only the remaining reserved seats", async t => {
+  const state = setup(t, { cancelledTravellerIds: ["guest-1"] });
+  const res = response();
+  await cancelPendingBooking({ params: { id: state.booking.id }, body: payload }, res);
+  assert.equal(state.departure.seatsAvailable, 19);
+  assert.equal(res.body.data.availability.seatsReleased, 1);
+  assert.deepEqual([...state.booking.cancelledTravellerIds], ["guest-1", "guest-2"]);
+  assert.equal(state.booking.cancellationHistory[0].refundStatus, "not_required");
+});
+
 test("missing reserved departure prevents cancellation instead of losing reserved seats", async t => {
   const state = setup(t, {}, true);
   await assert.rejects(cancelPendingBooking({ params: { id: state.booking.id }, body: payload }, response()), /seats could not be released/);

@@ -429,7 +429,7 @@ test("departure validation catches booking blockers", () => {
       },
       1,
       new Date("2026-01-02T00:00:00.000Z")
-    ).errors.includes("Bookings are closed for this departure.")
+    ).errors.includes("Bookings are closed because the booking deadline has passed.")
   );
   assert.ok(
     validateDepartureForBooking(

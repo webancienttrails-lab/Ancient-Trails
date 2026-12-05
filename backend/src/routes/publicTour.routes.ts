@@ -2,13 +2,13 @@ import { Router } from "express";
 
 import {
   listTourItineraries,
-  listTourDepartures,
+  listPublicTourDepartures,
   listTours,
 } from "../controllers/tour.controller";
 
 const router = Router();
 
-router.get("/departures", listTourDepartures);
+router.get("/departures", listPublicTourDepartures);
 router.get("/itineraries", listTourItineraries);
 router.get("/", listTours);
 

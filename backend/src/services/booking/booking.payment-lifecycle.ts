@@ -102,7 +102,7 @@ export async function processBookingPaymentLifecycle(bookingId: string, hooks: P
       if (kind === "airfare_payment_link") {
         if (paymentLink.whatsappStatus === "sent") return;
         const result = await sendBookingPaymentLinkWhatsapp({ recipientNumber, travellerName, tourName, bookingReference: reference,
-          amount: amount(state.balance), paymentPurpose: "Airfare/Trainfare charges (Additional)", paymentUrl: paymentLink.paymentLinkUrl, crqId: id });
+          amount: amount(state.balance), paymentPurpose: "Flight / Train Charges (Additional)", paymentUrl: paymentLink.paymentLinkUrl, crqId: id });
         paymentLink.whatsappStatus = "sent"; paymentLink.whatsappRequestId = result.requestId;
         paymentLink.whatsappRecipient = recipientNumber; paymentLink.whatsappError = "";
         if (paymentLink.status === "created") paymentLink.status = "sent";

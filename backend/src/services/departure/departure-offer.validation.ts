@@ -15,7 +15,8 @@ export function travelDay(value: Date | string | null): string {
 export function validateDepartureOffer(
   departure: Pick<PricedDeparture, "departureDate" | "returnDate" | "bookingDeadline" | "priceAdult" | "singleOccupancy" | "depositType" | "depositValue" | "status">,
   _durationDn = "",
-  now = new Date()
+  now = new Date(),
+  allowInProgress = false
 ): DepartureIssue[] {
   const issues: DepartureIssue[] = [];
   const add = (path: string, message: string) => issues.push({ path, message });
@@ -30,7 +31,8 @@ export function validateDepartureOffer(
       add("bookingDeadline", "Booking deadline must be before the departure date.");
     }
   }
-  if (departure.status === "scheduled" && start && start < travelDay(now)) {
+  if (departure.status === "scheduled" && start && start < travelDay(now) &&
+      !(allowInProgress && end && end >= travelDay(now))) {
     add("departureDate", "A past departure cannot be scheduled for booking.");
   }
   if (departure.status === "scheduled" && departure.priceAdult <= 0) {

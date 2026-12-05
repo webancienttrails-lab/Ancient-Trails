@@ -1,4 +1,5 @@
 import { queueTourUpdate } from "../services/notifications/notification-events.service";
+import { allocateTourId, previewNextTourId } from "../services/tour-id.service";
 import { CustomiseTour, CustomiseTourDeparture, CustomiseTourItinerary } from "../models/customiseTour.model";
 
 function isCustomiseTourRequest(request: Request) {
@@ -35,7 +36,7 @@ import {
   depositTypes,
 } from "../services/departure/departure.types";
 import { validateDepartureSchedule } from "../services/departure/departure.validation";
-import { validateDepartureOffer } from "../services/departure/departure-offer.validation";
+import { travelDay, validateDepartureOffer } from "../services/departure/departure-offer.validation";
 import { HttpError } from "../utils/httpError";
 
 const defaultTourTypeOptions = ["Domestic", "International"];
@@ -244,7 +245,7 @@ const destinationIdsSchema = z
 
 const tourPayloadSchema = z
   .object({
-    tourId: requiredCodeField("Tour ID", 40),
+    tourId: optionalCodeField("Tour ID", 40),
     tourName: requiredTextField("Tour name", 140),
     tourType: requiredTextField("Tour type", 80),
     tourFormat: tourFormatField,
@@ -270,6 +271,22 @@ const tourPayloadSchema = z
     bannerImage: textField(500),
     galleryImages: mediaListSchema,
     video: textField(500),
+    travelRouteVideo: textField(500).refine((value) => {
+      if (!value) return true;
+      try {
+        const url = new URL(value);
+        const host = url.hostname.replace(/^www\./, "");
+        if (!["https:", "http:"].includes(url.protocol)) return false;
+        const videoId = host === "youtu.be"
+          ? url.pathname.split("/")[1]
+          : ["youtube.com", "m.youtube.com", "youtube-nocookie.com"].includes(host)
+            ? url.pathname === "/watch" ? url.searchParams.get("v")
+              : /^\/(embed|shorts|live)\//.test(url.pathname) ? url.pathname.split("/")[2] : ""
+            : "";
+        return /^[A-Za-z0-9_-]{11}$/.test(videoId || "");
+      } catch { return false; }
+    }, "Enter a valid YouTube video link"),
+    exCity: textField(120),
   })
   .transform((payload, context) => {
     const destinationIds = Array.from(
@@ -486,6 +503,8 @@ function formatTour(tour: TourDocument) {
     bannerImage: tour.bannerImage,
     galleryImages: tour.galleryImages,
     video: tour.video,
+    travelRouteVideo: tour.travelRouteVideo || "",
+    exCity: tour.exCity || "",
     createdAt: tour.createdAt,
     updatedAt: tour.updatedAt,
   };
@@ -847,7 +866,11 @@ export async function listTours(
   const filters =
     filterClauses.length > 0 ? { $and: filterClauses } : {};
 
-  const tours = await Tour.find(filters).sort({ createdAt: -1 }).limit(200);
+  const isAdminList = (request.baseUrl || "").includes("/admin/");
+  const query = Tour.find(filters);
+  if (isAdminList) query.sort({ tourId: 1 }).collation({ locale: "en", numericOrdering: true });
+  else query.sort({ createdAt: -1 });
+  const tours = await query.limit(200);
   const tourTypeOptions = defaultTourTypeOptions;
   const tourFormatOptions = defaultTourFormatOptions;
 
@@ -858,6 +881,7 @@ export async function listTours(
       tours: tours.map(formatTour),
       tourTypeOptions,
       tourFormatOptions,
+      ...(isAdminList ? { nextTourId: await previewNextTourId(Tour) } : {}),
     },
   });
 }
@@ -872,6 +896,7 @@ export async function createTour(
   try {
     await assertDestinationsExist(payload.destinationIds);
 
+    payload.tourId = await allocateTourId(Tour);
     const tour = await Tour.create(payload);
 
     response.status(201).json({
@@ -905,6 +930,11 @@ export async function updateTour(
     if (!existingTour) {
       throw new HttpError(404, "Tour not found");
     }
+
+    if (payload.tourId && payload.tourId !== existingTour.tourId) {
+      throw new HttpError(400, "Tour ID cannot be changed");
+    }
+    payload.tourId = existingTour.tourId;
 
     const tour = await Tour.findByIdAndUpdate(request.params.id, payload, {
       returnDocument: "after",
@@ -1195,7 +1225,23 @@ export async function listTourDepartures(
   request: Request,
   response: Response
 ): Promise<void> {
+  return respondWithTourDepartures(request, response, false);
+}
+
+export async function listPublicTourDepartures(
+  request: Request,
+  response: Response
+): Promise<void> {
+  return respondWithTourDepartures(request, response, true);
+}
+
+async function respondWithTourDepartures(
+  request: Request,
+  response: Response,
+  publicOnly: boolean
+): Promise<void> {
   const { Tour, TourDeparture } = getScopedTourModels(request);
+  const now = new Date();
   const search =
     typeof request.query.search === "string" ? request.query.search.trim() : "";
   const tourId =
@@ -1226,6 +1272,14 @@ export async function listTourDepartures(
     filters.destinationId = destinationId;
   }
 
+  if (publicOnly) {
+    // Apply the date boundary before the limit so old records cannot crowd out live dates.
+    filters.$and = [{ $or: [
+      { status: "scheduled", departureDate: { $gte: new Date(`${travelDay(now)}T00:00:00+05:30`) } },
+      { status: "coming_soon", departureDate: null, returnDate: null },
+    ] }];
+  }
+
   const departures = await TourDeparture.find(filters)
     .sort({ departureDate: 1, createdAt: -1 })
     .limit(300);
@@ -1235,17 +1289,26 @@ export async function listTourDepartures(
   const linkedTours = await Tour.find({ tourId: { $in: departures.map(departure => departure.tourId) } })
     .select({ tourId: 1, durationDn: 1 }).lean();
   const durationByTour = new Map(linkedTours.map(tour => [tour.tourId, tour.durationDn]));
+  const visibleDepartures = publicOnly
+    ? departures.filter(departure => durationByTour.has(departure.tourId) &&
+        (departure.status === "coming_soon"
+          ? !departure.departureDate && !departure.returnDate
+          : departure.status === "scheduled" && travelDay(departure.departureDate) >= travelDay(now)) &&
+        validateDepartureOffer(departure, durationByTour.get(departure.tourId), now).length === 0)
+    : departures;
+
+  if (publicOnly) response.setHeader("Cache-Control", "no-store");
 
   response.status(200).json({
     success: true,
     message: "Tour departures fetched successfully",
     data: {
-      departures: departures.map((departure) => ({
+      departures: visibleDepartures.map((departure) => ({
         ...formatTourDeparture(
           departure,
           seatCountsByDepartureId.get(departure.departureId)
         ),
-        validationErrors: validateDepartureOffer(departure, durationByTour.get(departure.tourId)),
+        validationErrors: validateDepartureOffer(departure, durationByTour.get(departure.tourId), now, !publicOnly),
       })),
     },
   });
@@ -1256,7 +1319,8 @@ export async function createTourDeparture(
   response: Response
 ): Promise<void> {
   const { Tour, TourDeparture } = getScopedTourModels(request);
-  const payload = parseRequestBody(tourDeparturePayloadSchema, request.body);
+  const payload = parseRequestBody(tourDeparturePayloadSchema, isCustomiseTourRequest(request)
+    ? { ...request.body, totalSeats: 0, seatsAvailable: 0 } : request.body);
 
   try {
     const linkedPayload = await createLinkedDeparturePayload(payload, Tour);
@@ -1284,7 +1348,8 @@ export async function updateTourDeparture(
   response: Response
 ): Promise<void> {
   const { Tour, TourDeparture } = getScopedTourModels(request);
-  const payload = parseRequestBody(tourDeparturePayloadSchema, request.body);
+  const payload = parseRequestBody(tourDeparturePayloadSchema, isCustomiseTourRequest(request)
+    ? { ...request.body, totalSeats: 0, seatsAvailable: 0 } : request.body);
 
   try {
     const linkedPayload = await createLinkedDeparturePayload(payload, Tour);

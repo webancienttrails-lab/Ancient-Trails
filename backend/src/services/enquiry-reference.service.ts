@@ -5,22 +5,26 @@ import { EnquiryReferenceCounter } from "../models/enquiryReferenceCounter.model
 const counterFilter = { _id: "enquiry" };
 let preparation: Promise<void> | undefined;
 
-export async function allocateEnquiryReference(): Promise<string> {
+export async function allocateEnquiryReference(enquiry?: { subject?: string; message?: string; tourId?: string; tourName?: string }): Promise<string> {
+  const category = /^customi[sz]ed? tour (request|enquiry)\b/i.test(enquiry?.subject?.trim() || "") ? "customise"
+    : enquiry?.tourId?.trim() || enquiry?.tourName?.trim() || /^(?:Tour enquiry\s*-|Specialised tour enquiry:)/i.test(enquiry?.subject || "") || /^Tour(?: ID)?:\s*\S+/im.test(enquiry?.message || "") ? "group" : "normal";
+  const prefix = category === "group" ? "GEN" : category === "customise" ? "CEN" : "EN";
+  const filter = category === "normal" ? counterFilter : { _id: `enquiry:${category}` };
   let counter;
   try {
     counter = await EnquiryReferenceCounter.findOneAndUpdate(
-      counterFilter, { $inc: { value: 1 } }, { returnDocument: "after", upsert: true }
+      filter, { $inc: { value: 1 } }, { returnDocument: "after", upsert: true }
     );
   } catch (error) {
     if (!(error instanceof mongo.MongoServerError) || error.code !== 11000) throw error;
     counter = await EnquiryReferenceCounter.findOneAndUpdate(
-      counterFilter, { $inc: { value: 1 } }, { returnDocument: "after" }
+      filter, { $inc: { value: 1 } }, { returnDocument: "after" }
     );
   }
   if (!counter || !Number.isSafeInteger(counter.value) || counter.value < 1) {
     throw new Error("Enquiry reference could not be generated");
   }
-  return `EN${String(counter.value).padStart(4, "0")}`;
+  return `${prefix}${String(counter.value).padStart(4, "0")}`;
 }
 
 async function backfillReferences(): Promise<void> {
@@ -43,9 +47,9 @@ async function backfillReferences(): Promise<void> {
     { enquiryReference: null },
     { enquiryReference: "" },
   ] };
-  const enquiries = Enquiry.find(missing).sort({ createdAt: 1, _id: 1 }).select("_id").lean().cursor();
+  const enquiries = Enquiry.find(missing).sort({ createdAt: 1, _id: 1 }).select("_id subject message tourId tourName").lean().cursor();
   for await (const enquiry of enquiries) {
-    const enquiryReference = await allocateEnquiryReference();
+    const enquiryReference = await allocateEnquiryReference(enquiry);
     // A concurrent worker may already have assigned this record.
     await Enquiry.updateOne({ _id: enquiry._id, ...missing }, { $set: { enquiryReference } }, { timestamps: false });
   }

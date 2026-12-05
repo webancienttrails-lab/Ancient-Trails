@@ -21,6 +21,16 @@ export function getReportPeriod(days: ReportDays, now = new Date()) {
   return { start, end, previousStart: new Date(start.getTime() - days * day) };
 }
 
+export function getReportMonthPeriod(month: string) {
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) || Number(month.slice(0, 4)) < 1900) throw new Error("Select a valid report month (YYYY-MM)");
+  const [year, monthNumber] = month.split("-").map(Number);
+  return {
+    start: new Date(Date.UTC(year, monthNumber - 1, 1) - ist),
+    end: new Date(Date.UTC(year, monthNumber, 1) - ist),
+    previousStart: new Date(Date.UTC(year, monthNumber - 2, 1) - ist),
+  };
+}
+
 function amount(value: number | undefined) {
   return Number.isFinite(value) ? Math.max(0, value || 0) : 0;
 }
@@ -40,11 +50,12 @@ function metric(current: number, previous: number) {
 }
 
 export function buildAdminReport(input: {
-  days: ReportDays; now?: Date; bookings: ReportBooking[]; tours: ReportTour[];
+  days: ReportDays; month?: string; now?: Date; bookings: ReportBooking[]; tours: ReportTour[];
   departures: ReportDeparture[]; enquiries: ReportEnquiry[];
 }) {
   const now = input.now || new Date();
-  const { start, end, previousStart } = getReportPeriod(input.days, now);
+  const { start, end, previousStart } = input.month ? getReportMonthPeriod(input.month) : getReportPeriod(input.days, now);
+  const periodDays = Math.round((end.getTime() - start.getTime()) / day);
   const within = (date: Date, from: Date, until: Date) => date >= from && date < until;
   const eligible = input.bookings.filter(active);
   const current = eligible.filter(booking => within(booking.createdAt, start, end));
@@ -79,10 +90,10 @@ export function buildAdminReport(input: {
 
   // Use real booking dates, rather than distributing totals across arbitrary points.
   const buckets: Array<{ start: Date; end: Date; label: string }> = [];
-  if (input.days < 180) {
+  if (periodDays < 180) {
     for (let index = 0; index < 7; index++) {
-      const from = new Date(start.getTime() + Math.floor(index * input.days / 7) * day);
-      const until = new Date(start.getTime() + Math.floor((index + 1) * input.days / 7) * day);
+      const from = new Date(start.getTime() + Math.floor(index * periodDays / 7) * day);
+      const until = new Date(start.getTime() + Math.floor((index + 1) * periodDays / 7) * day);
       buckets.push({ start: from, end: until, label: dateLabel.format(from) });
     }
   } else {
@@ -97,7 +108,7 @@ export function buildAdminReport(input: {
     }
   }
   return {
-    days: input.days, generatedAt: now.toISOString(), currency: "INR" as const,
+    days: input.days, month: input.month, generatedAt: now.toISOString(), currency: "INR" as const,
     period: { start: start.toISOString(), end: end.toISOString(), previousStart: previousStart.toISOString() },
     metrics: {
       revenue: metric(totalRevenue, sumRevenue(previous)),

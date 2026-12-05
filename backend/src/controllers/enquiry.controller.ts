@@ -16,6 +16,8 @@ const enquirySchema = z.object({
   gender: z.enum(["", "Female", "Male", "Non-binary", "Other", "Prefer not to say"]).optional().default(""),
   email: z.string().trim().email().max(254),
   phone: z.string().trim().min(1).max(24),
+  countryCode: z.string().trim().regex(/^(?:\+[1-9]\d{0,2})?$/, "Enter a valid country code").optional(),
+  referredBy: z.string().trim().max(160).optional(),
   subject: z.string().trim().min(1).max(200),
   message: z.string().trim().max(3000).default(""),
   tourId: z.string().trim().max(80).optional(),
@@ -52,7 +54,15 @@ function parsePayload(body: unknown) {
     );
   }
 
-  return result.data;
+  const payload = result.data;
+  if (payload.source === EnquirySource.REFERRAL && !payload.referredBy) throw new HttpError(400, "Whose Reference is required for referral enquiries");
+  if (payload.countryCode) {
+    const digits = payload.phone.replace(/[\s()-]/g, "");
+    const phone = digits.startsWith("+") ? digits : payload.countryCode + digits;
+    if (!/^\+[1-9]\d{6,14}$/.test(phone) || !phone.startsWith(payload.countryCode)) throw new HttpError(400, "Enter a valid phone number matching the country code");
+    payload.phone = phone;
+  }
+  return payload;
 }
 
 function parsePublicTourEnquiryPayload(body: unknown) {
@@ -80,6 +90,8 @@ function formatEnquiry(enquiry: EnquiryDocument) {
     gender: enquiry.gender || "",
     email: enquiry.email,
     phone: enquiry.phone,
+    countryCode: enquiry.countryCode || "",
+    referredBy: enquiry.referredBy || "",
     subject: enquiry.subject,
     message: enquiry.message,
     tourId: enquiry.tourId || "",
@@ -137,7 +149,7 @@ export async function createEnquiry(
 ): Promise<void> {
   const payload = parsePayload(request.body);
   await ensureEnquiryReferences();
-  const enquiry = await Enquiry.create({ ...payload, enquiryReference: await allocateEnquiryReference() });
+  const enquiry = await Enquiry.create({ ...payload, enquiryReference: await allocateEnquiryReference(payload) });
 
   response.status(201).json({
     success: true,
@@ -200,7 +212,7 @@ export async function createPublicContactEnquiry(
   await ensureEnquiryReferences();
   const enquiry = await Enquiry.create({
     ...result.data,
-    enquiryReference: await allocateEnquiryReference(),
+    enquiryReference: await allocateEnquiryReference(result.data),
     source: EnquirySource.WEBSITE,
     status: EnquiryStatus.NEW,
   });
@@ -227,7 +239,7 @@ export async function createPublicTourEnquiry(
   ].filter(Boolean);
   await ensureEnquiryReferences();
   const enquiry = await Enquiry.create({
-    enquiryReference: await allocateEnquiryReference(),
+    enquiryReference: await allocateEnquiryReference({ subject: `Tour enquiry - ${payload.tourName}`, tourName: payload.tourName }),
     name: payload.name,
     gender: payload.gender,
     email: payload.email,

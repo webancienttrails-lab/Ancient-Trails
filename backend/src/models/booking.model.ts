@@ -10,6 +10,7 @@ import type { PricingSnapshot } from "../services/booking/booking.snapshot";
 import { Tour } from "./tour.model";
 import { CustomiseTour } from "./customiseTour.model";
 import { allocateBookingReference } from "../services/booking/booking-reference.service";
+import { allocateInvoiceNumber, getBookingInvoiceNumber } from "../services/booking/invoice-number.service";
 
 export interface IBookingGuestDetails {
   title: string;
@@ -87,6 +88,7 @@ export interface BookingHotelDetail {
 }
 
 export interface BookingFlightDetail {
+  transportType?: "flight" | "train";
   from: string;
   to: string;
   airline: string;
@@ -94,7 +96,22 @@ export interface BookingFlightDetail {
   dateTime: string;
 }
 
+export interface BookingGuestCancellation {
+  id: string; travellerIds: string[]; reason: string; requestedBy: "Customer" | "Admin" | "Tour Operator";
+  status: "cancelled"; cancelledAt: Date; refundMode: "razorpay" | "offline";
+  refundAmount: number; refundStatus: "pending" | "paid" | "failed" | "not_required";
+  refundMethod: string; refundReference: string; remarks: string;
+  refundUpdates?: Array<{ refundStatus: string; reference: string; remarks: string; changedAt: Date }>;
+  refundAttempts?: Array<{ refundId: string; paymentId: string; amountPaise: number; status: string; attemptedAt: Date }>;
+  refundSegments?: Array<{ paymentId: string; amountPaise: number; receipt: string; refundId?: string; status: string }>;
+}
+
 export interface IBooking {
+  cancelledTravellerIds?: string[];
+  cancellationHistory?: BookingGuestCancellation[];
+  invoiceDiscount?: { type: "fixed" | "percentage"; value: number; amount: number; originalSubtotal: number };
+  invoiceBilling?: { companyName: string; gstin: string; billingAddress: string; state: string; stateCode: string; placeOfSupply: string; gstTreatment: "intra_state" | "inter_state" };
+  invoiceHistory?: Array<{ changedAt: Date; discountAmount: number; previousTotal: number; total: number; billingGstin: string }>;
   hotelDetails?: BookingHotelDetail[];
   flightDetails?: BookingFlightDetail[];
   cancellation?: {
@@ -107,6 +124,10 @@ export interface IBooking {
   emergencyContactName?: string;
   emergencyContactMobileNumber?: string;
   bookingReference?: string;
+  invoiceNumber?: string;
+  legacyInvoiceNumber?: string;
+  invoiceIssuedAt?: Date;
+  invoiceSequenceEligible?: boolean;
   pendingBookingKey?: string;
   bookingStatus?:
     | "draft"
@@ -517,6 +538,23 @@ const bookingSchema = new Schema<IBooking>(
     tourScope: { type: String, enum: ["master", "customise"], default: "master" },
     sourceEnquiryCategory: { type: String, enum: ["normal", "group", "customise"] },
     invoiceOverrides: { type: Schema.Types.Mixed, default: undefined },
+    invoiceNumber: { type: String, trim: true, immutable: (booking: IBooking) => Boolean(booking.invoiceNumber) },
+    legacyInvoiceNumber: { type: String },
+    invoiceIssuedAt: { type: Date },
+    invoiceSequenceEligible: { type: Boolean },
+    cancelledTravellerIds: { type: [String], default: undefined },
+    cancellationHistory: { type: [new Schema<BookingGuestCancellation>({
+      id: { type: String, required: true }, travellerIds: [String], reason: String,
+      requestedBy: { type: String, enum: ["Customer", "Admin", "Tour Operator"] }, status: { type: String, enum: ["cancelled"] }, cancelledAt: Date,
+      refundMode: { type: String, enum: ["razorpay", "offline"] }, refundAmount: { type: Number, min: 0 },
+      refundStatus: { type: String, enum: ["pending", "paid", "failed", "not_required"] }, refundMethod: String, refundReference: String, remarks: String,
+      refundUpdates: { type: [{ _id: false, refundStatus: String, reference: String, remarks: String, changedAt: Date }], default: [] },
+      refundAttempts: { type: [{ _id: false, refundId: String, paymentId: String, amountPaise: Number, status: String, attemptedAt: Date }], default: [] },
+      refundSegments: { type: [{ _id: false, paymentId: String, amountPaise: Number, receipt: String, refundId: String, status: String }], default: [] },
+    }, { _id: false })], default: undefined },
+    invoiceDiscount: { type: new Schema({ type: { type: String, enum: ["fixed", "percentage"] }, value: Number, amount: Number, originalSubtotal: Number }, { _id: false }), default: undefined },
+    invoiceBilling: { type: new Schema({ companyName: String, gstin: String, billingAddress: String, state: String, stateCode: String, placeOfSupply: String, gstTreatment: { type: String, enum: ["intra_state", "inter_state"] } }, { _id: false }), default: undefined },
+    invoiceHistory: { type: [{ _id: false, changedAt: Date, discountAmount: Number, previousTotal: Number, total: Number, billingGstin: String }], default: undefined },
     offlinePaymentHistory: { type: [{ _id: false, id: { type: String, required: true }, amount: { type: Number, required: true, min: 0 }, method: String, paidAt: { type: Date, default: null } }], default: undefined },
     tourId: {
       ...requiredTrimmedString,
@@ -605,6 +643,7 @@ const bookingSchema = new Schema<IBooking>(
     },
     flightDetails: {
       type: [new Schema<BookingFlightDetail>({
+        transportType: { type: String, enum: ["flight", "train"], default: undefined },
         from: { type: String, trim: true, required: true, maxlength: 200 },
         to: { type: String, trim: true, required: true, maxlength: 200 },
         airline: { type: String, trim: true, required: true, maxlength: 300 },
@@ -893,6 +932,8 @@ bookingSchema.pre("save", async function assignBookingReference() {
 });
 
 bookingSchema.pre("validate", function requireLeadTravellerEmail() {
+  if (this.isNew) this.invoiceSequenceEligible = true;
+  else if (!this.invoiceSequenceEligible && this.legacyInvoiceNumber === undefined) this.legacyInvoiceNumber = getBookingInvoiceNumber(this);
   this.guestDetails.forEach((guest, index) => {
     if (index < Math.max(1, this.adultCount) && !guest.mobileNumber?.trim()) {
       this.invalidate(`guestDetails.${index}.mobileNumber`, "Adult traveller mobile number is required");
@@ -913,7 +954,19 @@ bookingSchema.pre("validate", function normalizePendingBookingKey() {
 });
 
 bookingSchema.index({ tourId: 1 });
+bookingSchema.pre("save", async function assignInvoiceNumber() {
+  // Unmarked legacy bookings retain their historical invoice numbers.
+  if (!this.invoiceSequenceEligible || this.invoiceNumber || ["draft", "expired", "cancelled"].includes(this.bookingStatus || "") || !(this.grandTotal || this.invoiceDiscount?.originalSubtotal)) return;
+  const session = this.$session() || undefined;
+  this.invoiceNumber = await allocateInvoiceNumber(session, async number => {
+    const query = Booking.exists({ $or: [{ invoiceNumber: number }, { legacyInvoiceNumber: number }, { "invoiceOverrides.invoiceNumber": number }] });
+    return Boolean(await (session ? query.session(session) : query));
+  });
+  this.invoiceIssuedAt = new Date();
+});
+
 bookingSchema.index({ bookingReference: 1 }, { sparse: true });
+bookingSchema.index({ invoiceNumber: 1 }, { unique: true, partialFilterExpression: { invoiceNumber: { $type: "string" } } });
 bookingSchema.index({ pendingBookingKey: 1 }, { unique: true, sparse: true });
 bookingSchema.index({ bookingStatus: 1 });
 bookingSchema.index({ paymentLifecyclePending: 1, bookingStatus: 1 });

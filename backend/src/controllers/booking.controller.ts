@@ -2,7 +2,7 @@ import { bookingTourModel, bookingDepartureModel, type BookingTourScope } from "
 import { getBookingTaxSettings, getSavedBookingTaxSettings } from "../services/booking/booking-tax-settings";
 import { normalizeMobileNumber } from "../utils/mobileNumber";
 import { calculateDeposit } from "../services/booking/booking.deposit";
-import { adjustBookingTcs } from "../services/booking/booking.pricing";
+import { adjustBookingTcs, calculateInvoiceDiscountTotals } from "../services/booking/booking.pricing";
 import { resolvePrebookingKycUploads, signPrebookingKycUpload } from "../services/booking/booking.prebooking-kyc";
 import { getBookingKycDocumentTypes, getTravellerKycDocumentTypes, hasRequiredBookingKycDocuments, isTravellerTcsExempt } from "../services/booking/booking.kyc";
 import { bookingTravelDetailsSchema } from "../services/booking/booking.travel-details";
@@ -15,6 +15,7 @@ import { verifiedPaymentMethod } from "../services/booking/booking.payment-metho
 import { assertAdminLeadVerification } from "./bookingLead.controller";
 import { resolveBookingEmergencyContact } from "../services/booking/booking.emergency-contact";
 import { isAirfareExcluded, calculateAirfareTotals, creditAirfarePayment } from "../services/booking/booking.airfare";
+import { getBookingInvoiceNumber } from "../services/booking/invoice-number.service";
 import { notifyOfflineBookingAdmins, retryOfflineBookingAlerts } from "../services/booking/offline-booking-alert.service";
 import crypto from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -417,7 +418,7 @@ const adminBookingPayloadSchema = bookingPayloadSchema.safeExtend({
 
 const airFlightChargesPayloadSchema = z.object({
   airfareIncludedInTotal: z.boolean().optional(),
-  airFlightCharges: z.number().int("Airfare must be a whole rupee amount").min(0).max(1000000000),
+  airFlightCharges: z.number().int("Flight / Train Charges must be a whole rupee amount").min(0).max(1000000000),
 });
 
 const paymentVerificationPayloadSchema = z.object({
@@ -645,7 +646,7 @@ function hasActiveSeatHold(booking: BookingDocument, now = new Date()) {
   );
 }
 
-function getBookingReservedSeatCount(booking: BookingDocument, now = new Date()) {
+export function getBookingReservedSeatCount(booking: BookingDocument, now = new Date()) {
   const bookingStatus = booking.bookingStatus || "payment_pending";
 
   if (
@@ -653,7 +654,7 @@ function getBookingReservedSeatCount(booking: BookingDocument, now = new Date())
     bookingStatus !== "cancelled" &&
     bookingStatus !== "expired"
   ) {
-    return Math.max(0, booking.totalGuest || 0);
+    return Math.max(0, (booking.totalGuest || 0) - (booking.cancelledTravellerIds?.length || 0));
   }
 
   if (
@@ -727,7 +728,15 @@ export async function updateBookingTravelDetails(request: Request, response: Res
 export function formatBooking(booking: BookingDocument, tour?: { inclusions?: string[]; exclusions?: string[] } | null) {
   return {
     id: booking._id.toString(),
-    invoiceOverrides: booking.invoiceOverrides || {},
+    invoiceNumber: getBookingInvoiceNumber(booking),
+    invoiceIssuedAt: booking.invoiceIssuedAt,
+    invoiceOverrides: booking.invoiceNumber ? { ...(booking.invoiceOverrides || {}), invoiceNumber: booking.invoiceNumber } : booking.invoiceOverrides || {},
+    cancelledTravellerIds: booking.cancelledTravellerIds || [],
+    cancellationHistory: booking.cancellationHistory || [],
+    activeGuestCount: booking.bookingStatus === "cancelled" ? 0 : Math.max(0, booking.totalGuest - (booking.cancelledTravellerIds?.length || 0)),
+    invoiceDiscount: booking.invoiceDiscount,
+    invoiceBilling: booking.invoiceBilling,
+    invoiceHistory: booking.invoiceHistory || [],
     hotelDetails: booking.hotelDetails || [],
     flightDetails: booking.flightDetails || [],
     cancellation: booking.cancellation || null,
@@ -748,9 +757,11 @@ export function formatBooking(booking: BookingDocument, tour?: { inclusions?: st
     adultCount: booking.adultCount,
     childCount: booking.childCount,
     childDetails: booking.childDetails.map(formatChildDetails),
-    guestDetails: booking.guestDetails.map(formatGuestDetails),
+    guestDetails: booking.guestDetails.map((guest, index) => ({ ...formatGuestDetails(guest),
+      status: booking.bookingStatus === "cancelled" || booking.cancelledTravellerIds?.includes(booking.travellers[index]?.id || `guest-${index + 1}`) ? "cancelled" : "active" })),
     travellers: booking.travellers.map((traveller) => ({
       id: traveller.id,
+      status: booking.bookingStatus === "cancelled" || booking.cancelledTravellerIds?.includes(traveller.id) ? "cancelled" : "active",
       type: traveller.type,
       title: traveller.title,
       firstName: traveller.firstName,
@@ -938,10 +949,11 @@ async function createSnapshotPayload(
   const tour = await bookingTourModel(payload.tourScope).findOne({ tourId: departure.tourId });
   const departureValidation = validateDepartureForBooking(
     pricedDeparture,
-    payload.totalGuest,
+    Math.max(0, payload.totalGuest - (existingBooking?.cancelledTravellerIds?.length || 0)),
     new Date(),
     tour?.durationDn,
-    allowLargeGroups
+    allowLargeGroups,
+    { enforceSeatLimit: payload.tourScope !== "customise", enforceBookingDeadline: payload.tourScope !== "customise" }
   );
 
   if (!departureValidation.isValid) {
@@ -1027,6 +1039,10 @@ export async function reserveDepartureSeats(
   session?: mongoose.ClientSession,
   tourScope?: BookingTourScope
 ) {
+  if (tourScope === "customise") {
+    const filter: Record<string, unknown> = { departureId, ...scheduledDepartureStatusFilter };
+    return bookingDepartureModel(tourScope).findOne(filter).session(session || null);
+  }
   const updatedDeparture = await bookingDepartureModel(tourScope).findOneAndUpdate(
     createScheduledDepartureReservationFilter(departureId, totalGuest),
     {
@@ -1063,6 +1079,7 @@ export async function restoreDepartureSeats(
   session?: mongoose.ClientSession,
   tourScope?: BookingTourScope
 ) {
+  if (tourScope === "customise") return;
   const seatsToRestore = Math.max(0, Math.trunc(seatCount || 0));
 
   if (!departureId || seatsToRestore <= 0) {
@@ -1101,7 +1118,7 @@ async function createBookingDraft(
   const tour = await bookingTourModel(payload.tourScope).findOne({ tourId: payload.tourId });
   const airfareExcluded = savedAirfareEligibility ?? isAirfareExcluded(tour);
   if (payload.airFlightCharges > 0 && !airfareExcluded) {
-    throw new HttpError(400, "Additional airfare is only allowed when flights are excluded from the tour price");
+    throw new HttpError(400, "Additional Flight / Train Charges is only allowed when flights are excluded from the tour price");
   }
   const airfareIncludedInTotal = existingBooking?.airfareIncludedInTotal ?? payload.airfareIncludedInTotal ?? false;
   const bookingPayload = { ...payload, airfareExcluded, airfareIncludedInTotal, ...resolveBookingEmergencyContact(payload, existingBooking) };
@@ -1120,8 +1137,23 @@ async function createBookingDraft(
     };
   }
 
+  let invoiceDiscount = existingBooking?.invoiceDiscount;
+  if (invoiceDiscount) {
+    const snapshot = snapshotPayload.pricingSnapshot;
+    const originalSubtotal = snapshot.subtotal;
+    const rates = getSavedBookingTaxSettings(existingBooking!);
+    const adjusted = calculateInvoiceDiscountTotals({ originalSubtotal, type: invoiceDiscount.type, value: invoiceDiscount.value,
+      gstPercentage: snapshot.gstPercentage, tcsApplicable: snapshot.tcsApplicable, tcsPercentage: rates.tcsPercentage,
+      tcsExemptionVerified: snapshot.tcsExemptionVerified });
+    Object.assign(snapshot, { subtotal: adjusted.subtotal, gstAmount: adjusted.gstAmount, packageTotal: adjusted.packageTotal, tcsAmount: adjusted.tcsAmount, grandTotal: adjusted.grandTotal });
+    snapshot.depositAmount = calculateDeposit({ ...snapshot, totalTravellers: payload.totalGuest });
+    snapshot.balanceAmount = Math.max(0, snapshot.grandTotal - snapshot.depositAmount);
+    invoiceDiscount = { type: invoiceDiscount.type, value: invoiceDiscount.value, originalSubtotal, amount: adjusted.discountAmount };
+  }
+
   return {
     ...bookingPayload,
+    ...(invoiceDiscount ? { invoiceDiscount } : {}),
     airFlightCharges,
     travellers: snapshotPayload.travellers,
     pricingSnapshot: snapshotPayload.pricingSnapshot,
@@ -1392,6 +1424,9 @@ async function createReservedBookingForPayment({
         bookingToHold = createdBookings[0];
         bookingToHold.bookingReference = getBookingReference(bookingToHold);
       } else {
+        if (bookingToHold.invoiceDiscount && bookingDraft.grandTotal !== bookingToHold.grandTotal) {
+          throw new HttpError(409, "This booking has a revised invoice. Continue through its balance payment flow to use the updated payable amount");
+        }
         bookingToHold.set({
           ...bookingDraft,
           amountPaid: bookingToHold.amountPaid || 0,
@@ -1417,7 +1452,7 @@ async function createReservedBookingForPayment({
 
         const updatedDeparture = await reserveDepartureSeats(
           bookingDraft.departureId,
-          bookingDraft.totalGuest,
+          Math.max(0, bookingToHold.totalGuest - (bookingToHold.cancelledTravellerIds?.length || 0)),
           databaseSession,
           bookingDraft.tourScope
         );
@@ -1426,7 +1461,7 @@ async function createReservedBookingForPayment({
           throw new HttpError(409, "Requested travellers exceed available seats.");
         }
 
-        bookingToHold.heldSeatCount = bookingDraft.totalGuest;
+        bookingToHold.heldSeatCount = Math.max(0, bookingToHold.totalGuest - (bookingToHold.cancelledTravellerIds?.length || 0));
       }
 
       bookingToHold.holdExpiresAt = createHoldExpiry(now);
@@ -2600,7 +2635,7 @@ async function createPaidBookingFromPaymentSession({
 
           const updatedDeparture = await reserveDepartureSeats(
             departureId,
-            booking.totalGuest,
+            Math.max(0, booking.totalGuest - (booking.cancelledTravellerIds?.length || 0)),
             databaseSession,
             booking.tourScope
           );
@@ -2845,7 +2880,7 @@ function applyAirFlightChargesToBooking(
       previousIncluded: booking.airfareIncludedInTotal || false, included: includedInTotal,
     });
   } catch (error) {
-    throw new HttpError(400, error instanceof Error ? error.message : "Invalid airfare");
+    throw new HttpError(400, error instanceof Error ? error.message : "Invalid Flight / Train Charges");
   }
   const { grandTotal: nextTotal, balanceAmount } = totals;
 
@@ -2919,7 +2954,7 @@ function formatBookingRecoveryPayload({
   const isCancelled = booking.bookingStatus === "cancelled";
   const selfHeldSeats = isActiveHold(booking, now) ? booking.heldSeatCount || 0 : 0;
   const availableSeats = (departure?.seatsAvailable || 0) + selfHeldSeats;
-  const hasAvailability = availableSeats >= booking.totalGuest;
+  const hasAvailability = Boolean(departure) && (booking.tourScope === "customise" || availableSeats >= Math.max(0, booking.totalGuest - (booking.cancelledTravellerIds?.length || 0)));
 
   return {
     booking: formatBooking(booking),
@@ -3533,7 +3568,7 @@ export function queueBookingConfirmationNotifications(booking: BookingDocument) 
   });
 }
 
-function formatPublicTour(tour: TourDocument | null) {
+export function formatPublicTour(tour: TourDocument | null) {
   if (!tour) {
     return null;
   }
@@ -3553,7 +3588,7 @@ function formatPublicTour(tour: TourDocument | null) {
   };
 }
 
-function formatPublicDeparture(
+export function formatPublicDeparture(
   departure: TourDepartureDocument | null
 ) {
   if (!departure) {
@@ -3573,7 +3608,7 @@ function formatPublicDeparture(
   };
 }
 
-function formatPublicDestination(destination: DestinationDocument | null) {
+export function formatPublicDestination(destination: DestinationDocument | null) {
   if (!destination) {
     return null;
   }
@@ -3675,7 +3710,7 @@ export async function createBookingPaymentOrder(
   const payload = parseRequestBody(bookingPayloadSchema, {
     ...request.body, tourScope: "master", gstPercentage: PUBLIC_BOOKING_GST_PERCENTAGE,
   });
-  if (payload.airFlightCharges !== 0 || payload.airfareIncludedInTotal) throw new HttpError(400, "Only an administrator can add actual airfare");
+  if (payload.airFlightCharges !== 0 || payload.airfareIncludedInTotal) throw new HttpError(400, "Only an administrator can add actual Flight / Train Charges");
   const tour = await bookingTourModel(payload.tourScope).findOne({ tourId: payload.tourId });
 
   if (!tour) {
@@ -4591,7 +4626,7 @@ export async function prepareBookingPaymentLink(
   }
 
   if (payload.additionalChargeAlreadyApplied && !(booking.airFlightCharges || 0)) {
-    throw new HttpError(400, "No airfare has been added to this booking");
+    throw new HttpError(400, "No Flight / Train Charges has been added to this booking");
   }
   let reservedAirfareLink: BookingPaymentLinkRequestDocument | null = null;
   if ((booking.airFlightCharges || 0) > 0) {
@@ -4607,7 +4642,7 @@ export async function prepareBookingPaymentLink(
       throw new HttpError(409, "Cancel the existing payment link before creating another collection");
     }
   }
-  const purposeLabel = payload.additionalChargeAlreadyApplied ? "Airfare/Trainfare charges (Additional)" : paymentLinkPurposeLabels[payload.purpose];
+  const purposeLabel = payload.additionalChargeAlreadyApplied ? "Flight / Train Charges (Additional)" : paymentLinkPurposeLabels[payload.purpose];
   const description =
     payload.description ||
     `${purposeLabel} for booking ${getBookingReference(booking)}`;
@@ -4740,7 +4775,7 @@ async function createAdminBookingPaymentLinkInternal(
     if (finalPaymentOnly && !isAirFlightFinalPaymentEligible(booking)) {
       throw new HttpError(
         400,
-        "Final payment link is available only for fully paid bookings with pending Airfare/Trainfare charges"
+        "Final payment link is available only for fully paid bookings with pending Flight / Train Charges"
       );
     }
 
@@ -4750,7 +4785,7 @@ async function createAdminBookingPaymentLinkInternal(
         ? {
             additionalChargeAlreadyApplied: true,
             amount: getBookingOutstandingAmount(booking),
-            description: "Airfare/Trainfare charges payment",
+            description: "Flight / Train Charges payment",
             purpose: "additional",
           }
         : request.body
@@ -4976,6 +5011,11 @@ export async function cancelAdminBookingPaymentLink(
   }
 }
 
+export async function cancelPendingBookingSafely(request: Request, response: Response): Promise<void> {
+  if (!mongoose.isValidObjectId(request.params.id)) throw new HttpError(400, "Invalid booking ID");
+  await withBookingCollectionLock(request, () => cancelPendingBooking(request, response));
+}
+
 export async function cancelPendingBooking(
   request: Request,
   response: Response
@@ -5010,16 +5050,23 @@ export async function cancelPendingBooking(
         }
         const departureId = getBookingDepartureId(booking);
         const reservedSeatCount = booking.paymentStatus === "paid"
-          ? Math.max(0, booking.totalGuest || 0)
+          ? Math.max(0, (booking.totalGuest || 0) - (booking.cancelledTravellerIds?.length || 0))
           : Math.max(0, booking.heldSeatCount || 0);
 
         if (reservedSeatCount > 0) {
           const departure = await restoreDepartureSeats(departureId, reservedSeatCount, session, booking.tourScope);
-          if (!departure) throw new HttpError(409, "Booking departure was not found; seats could not be released");
+          if (!departure && booking.tourScope !== "customise") throw new HttpError(409, "Booking departure was not found; seats could not be released");
           releasedSeatCount = reservedSeatCount;
         }
 
         booking.cancellation = { ...parsed.data, cancelledAt: new Date() };
+        const previousCancelled = new Set(booking.cancelledTravellerIds || []);
+        const savedTravellers = booking.travellers;
+        const remainingGuestIds = Array.from({ length: booking.totalGuest }, (_, index) => savedTravellers[index]?.id || `guest-${index + 1}`).filter(id => !previousCancelled.has(id));
+        booking.cancelledTravellerIds = [...previousCancelled, ...remainingGuestIds];
+        booking.cancellationHistory = [...(booking.cancellationHistory || []), { id: crypto.randomUUID(), travellerIds: remainingGuestIds,
+          reason: parsed.data.reason, requestedBy: parsed.data.requestedBy, status: "cancelled", cancelledAt: new Date(),
+          refundMode: "offline", refundAmount: 0, refundStatus: "not_required", refundMethod: "none", refundReference: "", remarks: parsed.data.notes }];
         booking.bookingStatus = "cancelled";
         booking.heldSeatCount = 0;
         booking.holdExpiresAt = null;
@@ -5076,7 +5123,7 @@ export async function cancelPendingBooking(
       message: "Booking cancelled successfully",
       data: {
         booking: formatBooking(savedBooking),
-        availability: { departureId, seatsReleased: releasedSeatCount, seatsAvailable: departure?.seatsAvailable ?? null },
+        availability: { departureId, seatsReleased: savedBooking.tourScope === "customise" ? 0 : releasedSeatCount, seatsAvailable: savedBooking.tourScope === "customise" ? null : departure?.seatsAvailable ?? null },
       },
     });
   } catch (error) {
@@ -5759,7 +5806,8 @@ export async function listBookingAccommodationOptions(
     totalTravellers,
     new Date(),
     (await bookingTourModel(payload.tourScope).findOne({ tourId: departure.tourId }))?.durationDn,
-    true
+    true,
+    { enforceSeatLimit: payload.tourScope !== "customise", enforceBookingDeadline: payload.tourScope !== "customise" }
   );
 
   if (!departureValidation.isValid) {
@@ -5942,7 +5990,7 @@ async function updateBookingInternal(
     }
 
     if ((existingBooking.airFlightCharges || 0) !== payload.airFlightCharges) {
-      throw new HttpError(400, "Use the airfare editor to update charges and preserve the audit history");
+      throw new HttpError(400, "Use the Flight / Train Charges editor to update charges and preserve the audit history");
     }
     const snapshotPayload = await createSnapshotPayload(payload, existingBooking, true);
     if (existingBooking.paymentMode === "offline" && existingBooking.paymentStatus !== "paid" && (payload.amountPaid || 0) > 0 &&
@@ -5953,6 +6001,11 @@ async function updateBookingInternal(
       throw new HttpError(400, "Provider-verified payment details cannot be changed manually");
     }
     const draft = await createBookingDraft(payload, snapshotPayload, existingBooking.airfareExcluded, existingBooking);
+    if (existingBooking.cancelledTravellerIds?.length &&
+        (payload.totalGuest !== existingBooking.totalGuest || payload.departureId !== existingBooking.departureId ||
+         payload.travellers.some((traveller, index) => traveller.id !== (existingBooking.travellers[index]?.id || `guest-${index + 1}`)))) {
+      throw new HttpError(409, "Guest identities, counts and departure cannot be changed after individual cancellations; update the remaining guest details instead");
+    }
     const updatePayload = existingBooking.paymentMode === "offline" && !payload.amountPaid
       ? { ...draft, amountPaid: 0, balanceAmount: draft.grandTotal }
       : applyAdminOfflinePaymentToDraft(draft);
@@ -6001,7 +6054,7 @@ async function updateBookingInternal(
     const previousReservedSeats = getBookingReservedSeatCount(existingBooking);
     const nextDepartureId =
       updatePayload.departureId || updatePayload.pricingSnapshot?.departureId || "";
-    const nextReservedSeats = isPaid ? Math.max(0, updatePayload.totalGuest || 0) : 0;
+    const nextReservedSeats = isPaid ? Math.max(0, (updatePayload.totalGuest || 0) - (existingBooking.cancelledTravellerIds?.length || 0)) : 0;
     let booking: BookingDocument | null = null;
     const session = await mongoose.startSession();
 
@@ -6089,7 +6142,7 @@ async function updateBookingAirFlightChargesInternal(
     const isPendingOfflineBooking = booking.paymentMode === "offline" &&
       booking.bookingStatus === "payment_pending" && booking.paymentStatus === "pending";
     if (!isConfirmedBooking && !isPendingOfflineBooking) {
-      throw new HttpError(400, "Airfare can only be updated on a confirmed booking or a pending offline booking");
+      throw new HttpError(400, "Flight / Train Charges can only be updated on a confirmed booking or a pending offline booking");
     }
     const tour = await bookingTourModel(booking.tourScope).findOne({ tourId: booking.tourId });
     if (!(booking.airfareExcluded ?? isAirfareExcluded(tour))) {
@@ -6111,7 +6164,7 @@ async function updateBookingAirFlightChargesInternal(
       }];
       booking.$where = { updatedAt: booking.updatedAt };
       try { await booking.save(); } catch (error) {
-        if (error instanceof mongoose.Error.DocumentNotFoundError) throw new HttpError(409, "Booking changed while airfare was being updated; reload and retry");
+        if (error instanceof mongoose.Error.DocumentNotFoundError) throw new HttpError(409, "Booking changed while Flight / Train Charges was being updated; reload and retry");
         throw error;
       }
       if (!booking.airfareIncludedInTotal && isAirFlightFinalPaymentEligible(booking)) {
@@ -6121,7 +6174,7 @@ async function updateBookingAirFlightChargesInternal(
 
     response.status(200).json({
       success: true,
-      message: "Airfare/Trainfare charges updated successfully",
+      message: "Flight / Train Charges updated successfully",
       data: {
         booking: formatBooking(booking),
         finalPaymentUrl: getFinalPaymentUrl(booking),
@@ -6273,7 +6326,7 @@ export function recordAirfareCollection(booking: BookingDocument, paymentId: str
   return true;
 }
 
-async function assertNoOpenAirfareCollection(booking: BookingDocument, subject = "airfare") {
+export async function assertNoOpenAirfareCollection(booking: BookingDocument, subject = "airfare") {
   const [link, order, bank] = await Promise.all([
     BookingPaymentLinkRequest.exists({ bookingId: booking._id, status: { $in: ["created", "sent"] } }),
     BookingBalancePaymentSession.exists({ bookingId: booking._id, status: "pending" }),
@@ -6440,7 +6493,7 @@ function bookingPaymentLifecycleHooks(): PaymentLifecycleHooks {
         purpose: airfare ? "additional" : "final",
         additionalChargeAlreadyApplied: airfare,
         amount: getBookingOutstandingAmount(booking),
-        description: airfare ? "Airfare/Trainfare charges payment" : "",
+        description: airfare ? "Flight / Train Charges payment" : "",
       }, { expiresAt });
       return result.paymentLinkRequest;
     },

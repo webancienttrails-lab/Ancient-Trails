@@ -4,8 +4,9 @@ import { Booking } from "../models/booking.model";
 import { Enquiry } from "../models/enquiry.model";
 import { Tour } from "../models/tour.model";
 import { TourDeparture } from "../models/tourDeparture.model";
-import { buildAdminReport, getReportPeriod, reportRanges, type ReportDays } from "../services/reports.service";
+import { buildAdminReport, getReportPeriod, getReportMonthPeriod, reportRanges, type ReportDays } from "../services/reports.service";
 import { HttpError } from "../utils/httpError";
+import { getBookingInvoiceNumber } from "../services/booking/invoice-number.service";
 
 export async function getAdminReport(request: Request, response: Response): Promise<void> {
   const rawDays = request.query.days ?? "30";
@@ -14,7 +15,9 @@ export async function getAdminReport(request: Request, response: Response): Prom
   }
   const days = Number(rawDays) as ReportDays;
   const now = new Date();
-  const { previousStart, end } = getReportPeriod(days, now);
+  const month = request.query.month;
+  if (month !== undefined && (typeof month !== "string" || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) || Number(month.slice(0, 4)) < 1900)) throw new HttpError(400, "Select a valid report month (YYYY-MM)");
+  const { previousStart, end } = month ? getReportMonthPeriod(month) : getReportPeriod(days, now);
   const dates = { $gte: previousStart, $lt: end };
   const [bookings, tours, departures, enquiries] = await Promise.all([
     Booking.find({ createdAt: dates }).select("tourId departureId createdAt bookingStatus paymentStatus paymentCurrency amountPaid totalGuest").lean(),
@@ -23,12 +26,12 @@ export async function getAdminReport(request: Request, response: Response): Prom
     Enquiry.find({ createdAt: dates }).select("createdAt status").lean(),
   ]);
   response.setHeader("Cache-Control", "private, no-store");
-  response.status(200).json({ success: true, message: "Report loaded successfully", data: buildAdminReport({ days, now, bookings, tours, departures, enquiries }) });
+  response.status(200).json({ success: true, message: "Report loaded successfully", data: buildAdminReport({ days, month, now, bookings, tours, departures, enquiries }) });
 }
 
 export async function getAdminReportInvoices(_request: Request, response: Response): Promise<void> {
   const [bookings, tours] = await Promise.all([
-    Booking.find({ archivedAt: null }).select("bookingReference tourId createdAt paymentCapturedAt paymentStatus totalGuest guestDetails subtotal gstPercentage gstAmount tcsAmount airFlightCharges grandTotal packageTotal pricingSnapshot").sort({ createdAt: -1 }).lean(),
+    Booking.find({ archivedAt: null }).select("bookingReference invoiceNumber legacyInvoiceNumber invoiceIssuedAt invoiceOverrides tourId createdAt updatedAt paymentCapturedAt paymentStatus totalGuest guestDetails subtotal gstPercentage gstAmount tcsAmount airFlightCharges grandTotal packageTotal pricingSnapshot").sort({ createdAt: 1, _id: 1 }).lean(),
     Tour.find({}).select("tourId tourName").lean(),
   ]);
   const tourNames = new Map(tours.map(tour => [tour.tourId, tour.tourName]));
@@ -40,8 +43,8 @@ export async function getAdminReportInvoices(_request: Request, response: Respon
       tours: tours.map(tour => ({ tourId: tour.tourId, tourName: tour.tourName })),
       invoices: bookings.map(booking => ({
         id: String(booking._id),
-        invoiceNumber: booking.bookingReference || String(booking._id),
-        date: booking.paymentCapturedAt || booking.createdAt,
+        invoiceNumber: getBookingInvoiceNumber(booking),
+        date: booking.invoiceIssuedAt || booking.paymentCapturedAt || booking.createdAt,
         clientName: [booking.guestDetails?.[0]?.firstName, booking.guestDetails?.[0]?.lastName].filter(Boolean).join(" ") || booking.guestDetails?.[0]?.email || "Traveller",
         members: booking.totalGuest || 0,
         tourId: booking.tourId,
@@ -53,7 +56,7 @@ export async function getAdminReportInvoices(_request: Request, response: Respon
         fare: booking.airFlightCharges || 0,
         total: booking.grandTotal ?? booking.packageTotal ?? 0,
         remark: booking.paymentStatus === "paid" ? "Paid" : booking.paymentStatus === "refunded" ? "Refunded" : "",
-      })),
+      })).sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime() || left.invoiceNumber.localeCompare(right.invoiceNumber, "en", { numeric: true })),
     },
   });
 }

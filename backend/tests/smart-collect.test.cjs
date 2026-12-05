@@ -344,6 +344,7 @@ test("admin booking list identifies bank-transfer records in the current merchan
   const { listBookings } = require("../dist/controllers/booking.controller");
   const { Tour } = require("../dist/models/tour.model");
   const { BookingPaymentLinkRequest } = require("../dist/models/bookingPaymentLinkRequest.model");
+  const { BookingCancellationRequest } = require("../dist/models/bookingCancellationRequest.model");
   const f = fixture(t, { paymentMode: "online" });
   const other = new Booking({ ...f.booking.toObject(), _id: new mongoose.Types.ObjectId(), paymentMode: "offline" });
   const previousKey = process.env.RAZORPAY_KEY_ID;
@@ -355,6 +356,7 @@ test("admin booking list identifies bank-transfer records in the current merchan
   t.mock.method(Booking, "find", () => ({ sort() { return this; }, limit() { return Promise.resolve([f.booking, other]); } }));
   t.mock.method(Tour, "find", () => query([]));
   t.mock.method(BookingPaymentLinkRequest, "find", async () => []);
+  t.mock.method(BookingCancellationRequest, "find", () => query([]));
   const lookup = t.mock.method(Accounts, "distinct", async (field, filter) => {
     assert.equal(field, "bookingId");
     assert.equal(filter.scope, smartCollectContext("rzp_test_dummy").scope);

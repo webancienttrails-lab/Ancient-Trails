@@ -126,7 +126,7 @@ test("finalized additional airfare sends a separate WhatsApp payment link withou
   const f = setup(t, { airfareExcluded: true, airfareAddedAt: now, airFlightCharges: 5000,
     grandTotal: 51594, amountPaid: 46594, balanceAmount: 5000 }); await f.process(); await f.process();
   assert.equal(f.sent.airfare.length, 1); assert.equal(f.sent.airfare[0].amount, "5,000");
-  assert.equal(f.sent.airfare[0].paymentPurpose, "Airfare/Trainfare charges (Additional)");
+  assert.equal(f.sent.airfare[0].paymentPurpose, "Flight / Train Charges (Additional)");
   assert.equal(f.sent.full.length, 0); assert.equal(f.sent.reminder.length, 0);
 });
 
@@ -136,6 +136,9 @@ test("included airfare never creates a separate airfare collection", () => {
 
 test("saving a newly fully paid booking records pending delivery durably", async t => {
   const booking = base({ amountPaid: 46594, balanceAmount: 0 });
+  const { BookingReferenceCounter } = require('../dist/models/bookingReferenceCounter.model');
+  t.mock.method(BookingReferenceCounter, 'findOneAndUpdate', async () => ({ value: 1 }));
+  t.mock.method(Booking, 'exists', async () => null);
   t.mock.method(Booking.collection, "insertOne", async () => ({ acknowledged: true, insertedId: booking._id }));
   await booking.save(); assert.equal(booking.paymentLifecyclePending, true);
 });

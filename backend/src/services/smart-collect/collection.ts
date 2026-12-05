@@ -181,7 +181,8 @@ export async function processBankPayment(accountId: string, paymentId: string, g
         const departureId = booking.departureId || booking.pricingSnapshot?.departureId || "";
         // Preserve old finite holds if this is a migrated or admin-created booking.
         const held = booking.heldSeatCount || 0;
-        const activeHold = held >= booking.totalGuest && Boolean(booking.holdExpiresAt && booking.holdExpiresAt > new Date());
+        const activeGuests = Math.max(0, booking.totalGuest - (booking.cancelledTravellerIds?.length || 0));
+        const activeHold = held >= activeGuests && Boolean(booking.holdExpiresAt && booking.holdExpiresAt > new Date());
         if (!activeHold) {
           if (held > 0) {
             await hooks.restoreSeats(departureId, held, session, booking.tourScope);
@@ -189,7 +190,7 @@ export async function processBankPayment(accountId: string, paymentId: string, g
             booking.holdExpiresAt = null;
             await booking.save({ session });
           }
-          const reserved = await hooks.reserveSeats(departureId, booking.totalGuest, session, booking.tourScope);
+          const reserved = await hooks.reserveSeats(departureId, activeGuests, session, booking.tourScope);
           if (!reserved) { credit = 0; review = payment.amount; reason = "Seats unavailable; payment requires admin review"; }
         }
       }

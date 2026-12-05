@@ -38,7 +38,7 @@ export function cancellationEstimate(booking: IBooking, departure: Date, configu
   return { daysBeforeDeparture, chargePercentage, amountPaid, chargeableSubtotal: Number.isFinite(subtotal) ? Number(subtotal) : null, cancellationCharge, nonRefundableGst, estimatedRefund,
     departureDate: departure.toISOString(), policyRows,
     notes: ["Estimate only; the team confirms eligibility, charges and the final refund. Refunds remain manual under the published policy.",
-      "GST is non-refundable. Non-refundable airfare and applicable airline charges may further reduce this estimate.",
+      "GST is non-refundable. Non-refundable Flight / Train Charges and applicable airline charges may further reduce this estimate.",
       "At shared slab boundaries the estimate uses the higher cancellation charge; the team will confirm the applicable band."],
   };
 }

@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Destination } = require('../src/models/destination.model.ts');
+const { TourIdCounter } = require('../src/models/tourIdCounter.model.ts');
 const { createDestination, updateDestination } = require('../src/controllers/destination.controller.ts');
 const { destinationPageContentSchema, getDestinationPageContent } = require('../src/services/destination-page-content.ts');
 
@@ -53,6 +54,10 @@ test('page content validates image sources, field lengths and repeatable content
 });
 
 test('destination create and update APIs return edited page content to public consumers', async t => {
+  t.mock.method(Destination, 'find', () => ({ select() { return this; }, lean() { return this; }, async *cursor() {} }));
+  t.mock.method(TourIdCounter, 'updateOne', async () => ({}));
+  t.mock.method(TourIdCounter, 'findOneAndUpdate', async () => ({ value: 1 }));
+  t.mock.method(Destination, 'findById', async () => new Destination(payload));
   t.mock.method(Destination, 'create', async values => new Destination(values));
   let updated;
   t.mock.method(Destination, 'findByIdAndUpdate', async (id, values) => { updated = values; return new Destination(values); });

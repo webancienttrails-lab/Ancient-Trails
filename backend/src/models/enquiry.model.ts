@@ -11,6 +11,9 @@ export enum EnquirySource {
   EMAIL = "Email",
   PHONE_CALL = "Phone Call",
   WEBSITE = "Website",
+  NEWSPAPER = "Newspaper",
+  SOCIAL_MEDIA = "Social Media",
+  REFERRAL = "Referral",
 }
 
 export enum EnquiryStatus {
@@ -26,6 +29,8 @@ export interface IEnquiry {
   gender?: string;
   email: string;
   phone: string;
+  countryCode?: string;
+  referredBy?: string;
   subject: string;
   message: string;
   tourId?: string;
@@ -65,6 +70,8 @@ const enquirySchema = new Schema<IEnquiry>(
       ...trimmedString,
       maxlength: 24,
     },
+    countryCode: { ...trimmedString, maxlength: 4 },
+    referredBy: { ...trimmedString, maxlength: 160 },
     subject: {
       ...trimmedString,
       maxlength: 200,

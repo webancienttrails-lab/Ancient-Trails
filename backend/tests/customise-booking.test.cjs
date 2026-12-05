@@ -33,19 +33,19 @@ test("customise booking saves its catalogue and uses its tour instead of a match
   assert.equal(result.data.booking.tourScope, "customise");
 });
 
-test("customise seat reservations and releases use only customise departures", async t => {
+test("customise booking checks status without reserving or releasing fixed seats", async t => {
   t.mock.method(TourDeparture, "findOneAndUpdate", () => { throw Error("Must not reserve master seats"); });
   t.mock.method(TourDeparture, "findOne", () => { throw Error("Must not release master seats"); });
-  const departure = { totalSeats: 10, seatsAvailable: 8, async save() {} };
-  t.mock.method(CustomiseTourDeparture, "findOneAndUpdate", async (filter, update) => {
+  const departure = { totalSeats: 0, seatsAvailable: 0 };
+  t.mock.method(CustomiseTourDeparture, "findOneAndUpdate", () => assert.fail("Customised bookings have no seat inventory"));
+  t.mock.method(CustomiseTourDeparture, "findOne", filter => {
     assert.equal(filter.departureId, "DEP001");
-    assert.equal(update.$inc.seatsAvailable, -2);
-    return departure;
+    assert.ok(filter.$or.some(item => item.status === "scheduled"));
+    return { session: async () => departure };
   });
-  t.mock.method(CustomiseTourDeparture, "findOne", () => ({ session: async () => departure }));
   await controller.reserveDepartureSeats("DEP001", 2, undefined, "customise");
   await controller.restoreDepartureSeats("DEP001", 2, undefined, "customise");
-  assert.equal(departure.seatsAvailable, 10);
+  assert.equal(departure.seatsAvailable, 0);
 });
 
 test("customise accommodation quotes use that tour's departure pricing", async t => {
@@ -55,10 +55,10 @@ test("customise accommodation quotes use that tour's departure pricing", async t
   t.mock.method(CustomiseTourDeparture, "findOne", async () => ({
     departureId: "DEP001", tourId: "TOUR001", destinationId: "INT001",
     departureDate: new Date("2099-12-13"), returnDate: new Date("2099-12-18"),
-    seatsAvailable: 10, totalSeats: 10, status: "scheduled", childPricingRules: [],
+    seatsAvailable: 0, totalSeats: 0, status: "scheduled", childPricingRules: [],
     priceAdult: 35500, priceExtraBed: 31950, priceChildWithoutExtraBed: 28400, singleOccupancy: 44375,
     depositType: "fixed", depositValue: 20000, depositAppliesTo: "per_person", balanceDueDaysBefore: 15,
-    bookingDeadline: new Date("2099-11-30"), earlyBirdOffer: null,
+    bookingDeadline: new Date("2000-11-30"), earlyBirdOffer: null,
   }));
   let result;
   await controller.listBookingAccommodationOptions({ body: {

@@ -33,6 +33,8 @@ export interface ITour {
   bannerImage: string;
   galleryImages: string[];
   video: string;
+  travelRouteVideo: string;
+  exCity: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -112,6 +114,7 @@ const tourSchema = new Schema<ITour>(
   {
     tourId: {
       ...requiredTrimmedString,
+      immutable: true,
       uppercase: true,
       maxlength: 40,
     },
@@ -187,6 +190,8 @@ const tourSchema = new Schema<ITour>(
       ...trimmedString,
       maxlength: 500,
     },
+    travelRouteVideo: { ...trimmedString, maxlength: 500 },
+    exCity: { ...trimmedString, maxlength: 120 },
   },
   {
     timestamps: true,

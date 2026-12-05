@@ -16,7 +16,7 @@ const adminCreateSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   mobileNumber: z.string().trim().regex(/^\d{10}$/, "Enter a valid 10 digit phone number").optional().or(z.literal("")),
   role: z.enum(["admin", "staff"]),
-  password: z.string().min(12).max(72).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be at most 72 bytes"),
+  password: z.string().min(8).max(72).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be at most 72 bytes"),
   adminTabs: z.array(z.enum(adminTabs)).min(1).max(adminTabs.length),
 }).strict();
 
@@ -139,7 +139,7 @@ const userUpdateSchema = z.object({
   profession: z.string().trim().max(120).optional(),
   role: z.enum(["admin", "staff", "expert"]).optional(),
   adminTabs: z.array(z.enum(adminTabs)).min(1).max(adminTabs.length).optional(),
-  password: z.string().min(12).max(72).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be at most 72 bytes").optional(),
+  password: z.string().min(8).max(72).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be at most 72 bytes").optional(),
   status: z.enum([UserStatus.ACTIVE, UserStatus.BLOCKED]).optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "No changes provided");
 

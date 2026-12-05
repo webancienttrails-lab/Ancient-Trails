@@ -38,7 +38,7 @@ test('empty optional email is unset rather than stored as a duplicate empty inde
   const f = setup(t); f.target.email = 'fixture@example.test';
   await updateAdminUser(f.request({ email: '' }), response()); assert.equal(f.target.email, undefined);
 });
-for (const body of [{ roles: ['super_admin'] }, { mobileNumber: '0000000000' }, { passwordHash: 'not-allowed' }, { isMobileVerified: false }, { status: 'invented' }, { email: 'invalid' }, {}, { firstName: 'x'.repeat(81) }]) {
+for (const body of [{ roles: ['super_admin'] }, { mobileNumber: 'not-a-phone' }, { passwordHash: 'not-allowed' }, { isMobileVerified: false }, { status: 'invented' }, { email: 'invalid' }, {}, { firstName: 'x'.repeat(81) }]) {
   test('invalid or unauthorized update fields are rejected: ' + Object.keys(body).join(','), async t => {
     const f = setup(t); await assert.rejects(updateAdminUser(f.request(body), response()), error => error.statusCode === 400); assert.equal(f.saves(), 0);
   });

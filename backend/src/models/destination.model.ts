@@ -65,6 +65,7 @@ const destinationSchema = new Schema<IDestination>(
     pageContent: { type: Schema.Types.Mixed, default: undefined },
     destinationId: {
       ...requiredTrimmedString,
+      immutable: true,
       uppercase: true,
       maxlength: 40,
     },

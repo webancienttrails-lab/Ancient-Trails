@@ -1,9 +1,10 @@
 import { getCancellationRequestPreview, requestBookingCancellation } from "../controllers/bookingCancellationRequest.controller";
-import { startCancellationRefund } from "../controllers/bookingCancellationRequest.controller";
+import { startCancellationRefund, cancelAdminBookingGuests, updateGuestCancellationRefund } from "../controllers/bookingCancellationRequest.controller";
 import { requestAdminBookingLeadOtp, verifyAdminBookingLeadOtp } from "../controllers/bookingLead.controller";
 import { Router } from "express";
+import { getAdminBookingVoucher, getTravellerBookingVoucher, updateAdminBookingVoucher } from "../controllers/bookingVoucher.controller";
 import { listBookingReceipts, listTravellerPaymentReceipts, shareBookingReceipt, downloadSharedBookingReceipt, receiptPdfUpload } from "../controllers/bookingReceipts.controller";
-import { updateBookingInvoice } from "../controllers/bookingInvoice.controller";
+import { updateBookingInvoice, previewBookingInvoice } from "../controllers/bookingInvoice.controller";
 import { verifyBookingTcsExemption } from "../controllers/booking.controller";
 import { authorizePrebookingKycUpload, uploadPrebookingKycDocument } from "../controllers/booking.controller";
 import {
@@ -16,7 +17,7 @@ import {
   bookingKycUpload,
   cancelBookingPaymentOrder,
   cancelAdminBookingPaymentLink,
-  cancelPendingBooking,
+  cancelPendingBookingSafely as cancelPendingBooking,
   createAdminBookingPaymentLink,
   createBookingBalancePaymentOrder,
   createBooking,
@@ -76,6 +77,7 @@ publicBookingRoutes.post(
 );
 publicBookingRoutes.post("/:id/balance-payment/order", createBookingBalancePaymentOrder);
 publicBookingRoutes.post("/:id/balance-payment/verify", verifyBookingBalancePayment);
+publicBookingRoutes.get("/:id/voucher", getTravellerBookingVoucher);
 publicBookingRoutes.get("/:id/confirmation", getBookingConfirmation);
 publicBookingRoutes.get("/:id/offline-submission", getOfflineBookingSubmission);
 publicBookingRoutes.get("/:id/recovery", getBookingRecovery);
@@ -84,15 +86,20 @@ publicBookingRoutes.post("/:id/recovery/payment/order", createBookingRecoveryPay
 const router = Router();
 
 router.use(requireAdmin);
+router.get("/:id/voucher", getAdminBookingVoucher);
+router.patch("/:id/voucher", updateAdminBookingVoucher);
 router.get("/:id/receipts", listBookingReceipts);
 router.post("/:id/receipts/:receiptId/share", receiptPdfUpload.single("receipt"), shareBookingReceipt);
 router.patch("/:id/invoice", updateBookingInvoice);
+router.post("/:id/invoice/preview", previewBookingInvoice);
 router.patch("/:id/tcs-exemption", verifyBookingTcsExemption);
 
 router.post("/lead/request-otp", requestAdminBookingLeadOtp);
 router.post("/lead/verify-otp", verifyAdminBookingLeadOtp);
 router.get("/", listBookings);
 router.post("/:id/cancellation-request/refund", startCancellationRefund);
+router.post("/:id/guest-cancellations", cancelAdminBookingGuests);
+router.patch("/:id/guest-cancellations/:actionId/refund", updateGuestCancellationRefund);
 router.get("/:id/bank-transfer", getAdminBankTransfer);
 router.post("/:id/bank-transfer", createAdminBankTransfer);
 router.post("/:id/bank-transfer/:accountId/refresh", refreshAdminBankTransfer);

@@ -13,6 +13,45 @@ import {
   type DestinationDocument,
 } from "../models/destination.model";
 import { HttpError } from "../utils/httpError";
+import { TourIdCounter } from "../models/tourIdCounter.model";
+
+// Reuse the sequence store with an independent key for destinations.
+const destinationCounterKey = "Destination";
+const destinationIdPattern = /^(?:AT-)?(?:DEST|DST|DESTINATION)-?([0-9]+)$/i;
+
+function formatDestinationId(value: number) {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error("Destination ID could not be generated");
+  return `DEST${String(value).padStart(3, "0")}`;
+}
+
+async function highestDestinationNumber() {
+  let highest = 0;
+  const destinations = Destination.find({ destinationId: destinationIdPattern }).select("destinationId").lean().cursor();
+  for await (const destination of destinations) {
+    const number = Number(destination.destinationId.match(destinationIdPattern)?.[1]);
+    if (Number.isSafeInteger(number)) highest = Math.max(highest, number);
+  }
+  return highest;
+}
+
+export async function previewNextDestinationId() {
+  const [highest, counter] = await Promise.all([highestDestinationNumber(), TourIdCounter.findById(destinationCounterKey).lean()]);
+  return formatDestinationId(Math.max(highest, counter?.value || 0) + 1);
+}
+
+export async function allocateDestinationId() {
+  const highest = await highestDestinationNumber();
+  const filter = { _id: destinationCounterKey };
+  try {
+    await TourIdCounter.updateOne(filter, { $max: { value: highest } }, { upsert: true });
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) throw error;
+    await TourIdCounter.updateOne(filter, { $max: { value: highest } });
+  }
+  const counter = await TourIdCounter.findOneAndUpdate(filter, { $inc: { value: 1 } }, { returnDocument: "after" });
+  if (!counter) throw new Error("Destination ID could not be generated");
+  return formatDestinationId(counter.value);
+}
 
 const textField = (max: number) => z.string().trim().max(max).default("");
 const requiredTextField = (fieldName: string, max: number) =>
@@ -100,12 +139,12 @@ const landmarkImageListSchema = z
 
 const destinationPayloadSchema = z.object({
   pageContent: destinationPageContentSchema.optional(),
-  destinationId: requiredTextField("Destination ID", 40)
+  destinationId: z.string().trim().max(40)
     .regex(
-      /^[A-Za-z0-9_-]+$/,
+      /^[A-Za-z0-9_-]*$/,
       "Destination ID can contain letters, numbers, hyphens, and underscores only"
     )
-    .transform((value) => value.toUpperCase()),
+    .transform((value) => value.toUpperCase()).optional(),
   destinationName: requiredTextField("Destination name", 120),
   destinationType: z.enum([
     DestinationType.DOMESTIC,
@@ -250,15 +289,17 @@ export async function listDestinations(
     filters.destinationType = destinationType;
   }
 
-  const destinations = await Destination.find(filters)
-    .sort({ createdAt: -1 })
-    .limit(200);
+  const isAdminList = request.baseUrl?.startsWith("/api/admin/") || false;
+  const query = Destination.find(filters).sort(isAdminList ? { destinationId: 1 } : { createdAt: -1 });
+  if (isAdminList) query.collation({ locale: "en", numericOrdering: true });
+  const destinations = await query.limit(200);
 
   response.status(200).json({
     success: true,
     message: "Destinations fetched successfully",
     data: {
       destinations: await Promise.all(destinations.map(formatDestination)),
+      ...(isAdminList ? { nextDestinationId: await previewNextDestinationId() } : {}),
     },
   });
 }
@@ -279,6 +320,7 @@ export async function createDestination(
   };
 
   try {
+    destinationPayload.destinationId = await allocateDestinationId();
     const destination = await Destination.create(destinationPayload);
 
     response.status(201).json({
@@ -313,6 +355,12 @@ export async function updateDestination(
   };
 
   try {
+    const existingDestination = await Destination.findById(request.params.id);
+    if (!existingDestination) throw new HttpError(404, "Destination not found");
+    if (payload.destinationId && payload.destinationId !== existingDestination.destinationId) {
+      throw new HttpError(400, "Destination ID cannot be changed");
+    }
+    destinationPayload.destinationId = existingDestination.destinationId;
     const destination = await Destination.findByIdAndUpdate(
       request.params.id,
       destinationPayload,

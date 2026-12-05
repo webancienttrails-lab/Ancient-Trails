@@ -12,7 +12,8 @@ export const bookingTravelDetailsSchema = z.object({
     nights: z.number().int().min(1).max(365),
   }).strict()).max(50).optional(),
   flightDetails: z.array(z.object({
+    transportType: z.enum(["flight", "train"]).default("flight"),
     from: text(200), to: text(200), airline: text(300),
     seats: z.number().int().min(1).max(1000), dateTime,
   }).strict()).max(50).optional(),
-}).strict().refine((value) => value.hotelDetails !== undefined || value.flightDetails !== undefined, "Add hotel or flight details");
+}).strict().refine((value) => value.hotelDetails !== undefined || value.flightDetails !== undefined, "Add hotel or flight/train details");

@@ -1,0 +1,290 @@
+{
+  "auditDayInIndia": "2026-12-04",
+  "readOnly": true,
+  "scopes": [
+    {
+      "scope": "master",
+      "total": 11,
+      "records": [
+        {
+          "departureId": "AT-DEP-04",
+          "tourId": "TOUR009",
+          "departureDate": "2026-11-16T00:00:00.000Z",
+          "returnDate": "2026-12-16T00:00:00.000Z",
+          "seatsAvailable": 9,
+          "priceAdult": 40000,
+          "singleOccupancy": 50000,
+          "depositType": "fixed",
+          "depositValue": 20000,
+          "depositAppliesTo": "per_booking",
+          "bookingDeadline": "2026-10-30T00:00:00.000Z",
+          "status": "scheduled",
+          "totalSeats": 9,
+          "tourType": "Domestic",
+          "durationDn": "2D/1N",
+          "validationErrors": [],
+          "bookingErrors": [
+            "A past departure cannot be scheduled for booking.",
+            "Bookings are closed because the booking deadline has passed."
+          ],
+          "publicBookingErrors": [
+            "A past departure cannot be scheduled for booking.",
+            "Bookings are closed because the booking deadline has passed."
+          ]
+        },
+        {
+          "departureId": "AT-DEP-15",
+          "tourId": "TOUR001",
+          "departureDate": "2027-03-09T00:00:00.000Z",
+          "returnDate": "2027-03-14T00:00:00.000Z",
+          "totalSeats": 25,
+          "seatsAvailable": 25,
+          "priceAdult": 36000,
+          "singleOccupancy": 45000,
+          "depositType": "fixed",
+          "depositValue": 15000,
+          "depositAppliesTo": "per_person",
+          "bookingDeadline": "2027-02-28T00:00:00.000Z",
+          "status": "scheduled",
+          "tourType": "Domestic",
+          "durationDn": "6D/5N",
+          "validationErrors": [],
+          "bookingErrors": [],
+          "publicBookingErrors": []
+        },
+        {
+          "departureId": "DEP001",
+          "tourId": "TOUR001",
+          "departureDate": "2026-12-13T00:00:00.000Z",
+          "returnDate": "2026-12-18T00:00:00.000Z",
+          "seatsAvailable": 5,
+          "priceAdult": 35500,
+          "singleOccupancy": 44375,
+          "depositType": "fixed",
+          "depositValue": 20000,
+          "bookingDeadline": "2026-11-30T00:00:00.000Z",
+          "depositAppliesTo": "per_booking",
+          "status": "scheduled",
+          "totalSeats": 25,
+          "tourType": "Domestic",
+          "durationDn": "6D/5N",
+          "validationErrors": [],
+          "bookingErrors": [
+            "Bookings are closed because the booking deadline has passed."
+          ],
+          "publicBookingErrors": [
+            "Bookings are closed because the booking deadline has passed."
+          ]
+        },
+        {
+          "departureId": "DEP002",
+          "tourId": "TOUR001",
+          "departureDate": "2027-02-04T00:00:00.000Z",
+          "returnDate": "2027-02-09T00:00:00.000Z",
+          "seatsAvailable": 25,
+          "priceAdult": 35500,
+          "singleOccupancy": 44375,
+          "depositType": "fixed",
+          "depositValue": 20000,
+          "bookingDeadline": "2027-01-20T00:00:00.000Z",
+          "depositAppliesTo": "per_person",
+          "status": "scheduled",
+          "tourType": "Domestic",
+          "durationDn": "6D/5N",
+          "validationErrors": [],
+          "bookingErrors": [],
+          "publicBookingErrors": []
+        },
+        {
+          "departureId": "DEP003",
+          "tourId": "TOUR002",
+          "departureDate": "2027-02-15T00:00:00.000Z",
+          "returnDate": "2027-02-18T00:00:00.000Z",
+          "seatsAvailable": 25,
+          "priceAdult": 49900,
+          "singleOccupancy": 62375,
+          "depositType": "fixed",
+          "depositValue": 25000,
+          "bookingDeadline": "2027-02-01T00:00:00.000Z",
+          "depositAppliesTo": "per_person",
+          "status": "scheduled",
+          "tourType": "Domestic",
+          "durationDn": "9D/8N",
+          "validationErrors": [],
+          "bookingErrors": [],
+          "publicBookingErrors": []
+        },
+        {
+          "departureId": "DEP004",
+          "tourId": "TOUR003",
+          "departureDate": null,
+          "returnDate": null,
+          "seatsAvailable": 25,
+          "priceAdult": 36000,
+          "singleOccupancy": 45000,
+          "depositType": "fixed",
+          "depositValue": 15000,
+          "depositAppliesTo": "per_person",
+          "bookingDeadline": "2027-01-20T00:00:00.000Z",
+          "status": "coming_soon",
+          "totalSeats": 25,
+          "tourType": "Domestic",
+          "durationDn": "6D/5N",
+          "validationErrors": [],
+          "bookingErrors": [
+            "This departure is coming soon and cannot be booked yet."
+          ],
+          "publicBookingErrors": [
+            "This departure is coming soon and cannot be booked yet."
+          ]
+        },
+        {
+          "departureId": "DEP009",
+          "tourId": "TOUR007",
+          "departureDate": "2027-03-13T00:00:00.000Z",
+          "returnDate": "2027-03-21T00:00:00.000Z",
+          "totalSeats": 25,
+          "seatsAvailable": 24,
+          "priceAdult": 108000,
+          "singleOccupancy": 140400,
+          "depositType": "fixed",
+          "depositValue": 90000,
+          "depositAppliesTo": "per_person",
+          "bookingDeadline": "2027-02-27T00:00:00.000Z",
+          "status": "scheduled",
+          "tourType": "International",
+          "durationDn": "9D/8N",
+          "validationErrors": [],
+          "bookingErrors": [],
+          "publicBookingErrors": []
+        },
+        {
+          "departureId": "DEP011",
+          "tourId": "TOUR009",
+          "departureDate": "2026-09-05T00:00:00.000Z",
+          "returnDate": "2026-09-06T00:00:00.000Z",
+          "seatsAvailable": 25,
+          "priceAdult": 11000,
+          "singleOccupancy": 14300,
+          "depositType": "fixed",
+          "depositValue": 11000,
+          "depositAppliesTo": "per_person",
+          "bookingDeadline": "2026-08-31T00:00:00.000Z",
+          "status": "completed",
+          "tourType": "Domestic",
+          "durationDn": "2D/1N",
+          "validationErrors": [],
+          "bookingErrors": [
+            "This departure has been completed and cannot be booked.",
+            "Bookings are closed because the booking deadline has passed."
+          ],
+          "publicBookingErrors": [
+            "This departure has been completed and cannot be booked.",
+            "Bookings are closed because the booking deadline has passed."
+          ]
+        },
+        {
+          "departureId": "DEP014",
+          "tourId": "TOUR011",
+          "departureDate": "2027-01-04T00:00:00.000Z",
+          "returnDate": "2027-01-07T00:00:00.000Z",
+          "seatsAvailable": 20,
+          "priceAdult": 40000,
+          "singleOccupancy": 52000,
+          "depositType": "fixed",
+          "depositValue": 20000,
+          "depositAppliesTo": "per_person",
+          "bookingDeadline": "2026-10-31T00:00:00.000Z",
+          "status": "scheduled",
+          "totalSeats": 25,
+          "tourType": "Domestic",
+          "durationDn": "6D/5N",
+          "validationErrors": [],
+          "bookingErrors": [
+            "Bookings are closed because the booking deadline has passed."
+          ],
+          "publicBookingErrors": [
+            "Bookings are closed because the booking deadline has passed."
+          ]
+        },
+        {
+          "departureId": "DEP024",
+          "tourId": "TOUR015",
+          "departureDate": "2026-12-16T00:00:00.000Z",
+          "returnDate": "2026-12-23T00:00:00.000Z",
+          "seatsAvailable": 25,
+          "priceAdult": 49000,
+          "singleOccupancy": 63700,
+          "depositType": "fixed",
+          "depositValue": 25000,
+          "depositAppliesTo": "per_person",
+          "bookingDeadline": "2026-11-30T00:00:00.000Z",
+          "status": "scheduled",
+          "tourType": "Domestic",
+          "durationDn": "8D/7N",
+          "validationErrors": [],
+          "bookingErrors": [
+            "Bookings are closed because the booking deadline has passed."
+          ],
+          "publicBookingErrors": [
+            "Bookings are closed because the booking deadline has passed."
+          ]
+        },
+        {
+          "departureId": "DEP025",
+          "tourId": "TOUR015",
+          "departureDate": "2027-01-07T00:00:00.000Z",
+          "returnDate": "2027-01-11T00:00:00.000Z",
+          "seatsAvailable": 25,
+          "priceAdult": 49000,
+          "singleOccupancy": 63700,
+          "depositType": "fixed",
+          "depositValue": 25000,
+          "depositAppliesTo": "per_person",
+          "bookingDeadline": "2026-11-30T00:00:00.000Z",
+          "status": "completed",
+          "totalSeats": 25,
+          "tourType": "Domestic",
+          "durationDn": "8D/7N",
+          "validationErrors": [],
+          "bookingErrors": [
+            "This departure has been completed and cannot be booked.",
+            "Bookings are closed because the booking deadline has passed."
+          ],
+          "publicBookingErrors": [
+            "This departure has been completed and cannot be booked.",
+            "Bookings are closed because the booking deadline has passed."
+          ]
+        }
+      ]
+    },
+    {
+      "scope": "customise",
+      "total": 1,
+      "records": [
+        {
+          "departureId": "AT-DEP-001",
+          "tourId": "AT-CT-001",
+          "departureDate": "2026-12-22T00:00:00.000Z",
+          "returnDate": "2026-12-25T00:00:00.000Z",
+          "totalSeats": 10,
+          "seatsAvailable": 10,
+          "priceAdult": 40000,
+          "singleOccupancy": 45000,
+          "depositType": "fixed",
+          "depositValue": 20000,
+          "depositAppliesTo": "per_person",
+          "bookingDeadline": "2026-11-15T00:00:00.000Z",
+          "status": "scheduled",
+          "tourType": "Domestic",
+          "durationDn": "5D/4N",
+          "validationErrors": [],
+          "bookingErrors": [],
+          "publicBookingErrors": [
+            "Bookings are closed because the booking deadline has passed."
+          ]
+        }
+      ]
+    }
+  ]
+}

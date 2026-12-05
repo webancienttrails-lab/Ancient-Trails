@@ -1,5 +1,5 @@
 import type { PricedDeparture } from "./departure.types";
-import { validateDepartureOffer } from "./departure-offer.validation";
+import { travelDay, validateDepartureOffer } from "./departure-offer.validation";
 
 export type DepartureValidationResult = {
   isValid: boolean;
@@ -63,7 +63,8 @@ export function validateDepartureForBooking(
   requestedTravellers: number,
   today = new Date(),
   durationDn = "",
-  allowLargeGroups = false
+  allowLargeGroups = false,
+  policy: { enforceSeatLimit?: boolean; enforceBookingDeadline?: boolean } = {}
 ): DepartureValidationResult {
   const errors: string[] = [];
   const bookingDeadline = toDate(departure.bookingDeadline);
@@ -90,20 +91,22 @@ export function validateDepartureForBooking(
 
   if (departure.status === "scheduled") {
     errors.push(...validateDepartureSchedule(departure).errors);
-    errors.push(...validateDepartureOffer(departure, durationDn, today).map(issue => issue.message));
+    errors.push(...validateDepartureOffer(
+      policy.enforceBookingDeadline === false ? { ...departure, bookingDeadline: null } : departure,
+      durationDn, today
+    ).map(issue => issue.message));
   }
 
   if (departure.status === "completed") errors.push("This departure has been completed and cannot be booked.");
 
   if (
-    bookingDeadline &&
-    new Date(today).setHours(0, 0, 0, 0) >
-      new Date(bookingDeadline).setHours(0, 0, 0, 0)
+    policy.enforceBookingDeadline !== false && bookingDeadline &&
+    travelDay(today) > travelDay(bookingDeadline)
   ) {
-    errors.push("Bookings are closed for this departure.");
+    errors.push("Bookings are closed because the booking deadline has passed.");
   }
 
-  if (requestedTravellers > departure.seatsAvailable) {
+  if (policy.enforceSeatLimit !== false && requestedTravellers > departure.seatsAvailable) {
     errors.push("Requested travellers exceed available seats.");
   }
 
