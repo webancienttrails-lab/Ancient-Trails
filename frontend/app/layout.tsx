@@ -31,6 +31,8 @@ const playfairDisplay = localFont({
 
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteOrigin()),
+  // Temporary until the website moves to the main domain.
+  robots: { index: false, follow: false },
   title: {
     default: "Ancient Trails",
     template: "%s | Ancient Trails",
