@@ -204,7 +204,7 @@ function ExpertTextPanel({ expert }: { expert: PublicExpert }) {
           render={<Link href={getToursHref({ search: expert.fullName })} />}
           className="mt-6 h-11 w-full min-w-0 justify-between gap-4 px-5 text-[15px] font-normal sm:w-auto sm:gap-6 sm:px-6 sm:text-button lg:min-w-[210px]"
         >
-          {isGirinathBharade(expert) ? "Explore His Tours" : "Explore Their Tours"}
+          Explore his Tours
           <ButtonArrow className="brightness-0 invert group-hover/button:brightness-100 group-hover/button:invert-0" />
         </Button>
       </div>
