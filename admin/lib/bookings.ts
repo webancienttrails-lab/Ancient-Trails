@@ -1,6 +1,6 @@
 import { sessionFetch, apiBaseUrl, apiRequest, ApiError, type ApiResponse } from "@/lib/api";
 import { getAdminSession } from "@/lib/admin-auth";
-import type { BookingVoucherContent, BookingVoucherRecord, BookingVoucherRevision, BookingVoucherSource } from "../../frontend/lib/booking-voucher";
+import type { BookingVoucherContent, BookingVoucherRecord, BookingVoucherRevision, BookingVoucherSource } from "./booking-voucher";
 
 export type AdminBookingVoucher = {
   source: BookingVoucherSource & { booking: AdminBooking };

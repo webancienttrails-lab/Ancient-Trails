@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { getAdminBookingVoucher, updateAdminBookingVoucher, type AdminBookingVoucher } from "@/lib/bookings";
 import { fetchSiteLogoUrl } from "@/lib/site-logo";
-import { createBookingVoucherPdf, loadVoucherLogoDataUrl, type BookingVoucherContent } from "../../../../frontend/lib/booking-voucher";
+import { createBookingVoucherPdf, loadVoucherLogoDataUrl, type BookingVoucherContent } from "@/lib/booking-voucher";
 
 type VoucherDraft = { [K in keyof BookingVoucherContent]: string };
 const fields = [
