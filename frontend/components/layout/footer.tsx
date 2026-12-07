@@ -1,6 +1,7 @@
 "use client";
 
 import { SiteLogo } from "@/components/site-logo";
+import { useCookieConsent } from "@/components/privacy/cookie-consent";
 import { useEffect, useState } from "react";
 import { defaultSiteContactSettings, getContactEmailDisplay, getMailtoHref, getPublicSiteSettings, getTelephoneHref, type SiteContactSettings, type SiteSocialLinks } from "@/lib/site-settings";
 import { SocialMediaIcon } from "@/components/ui/social-media-icon";
@@ -94,6 +95,7 @@ function FooterColumn({
   links: Array<{ label: string; href: string }>;
   title: string;
 }) {
+  const { openPreferences } = useCookieConsent();
   return (
     <section className="min-w-0 border-t border-primary/35 pt-4 lg:border-l lg:border-t-0 lg:pl-9 lg:pt-6">
       <h2 className="flex items-center gap-2 font-heading text-[17px] font-bold leading-none text-[#f1dfcc] lg:gap-3 lg:text-[20px]">
@@ -111,6 +113,13 @@ function FooterColumn({
             </Link>
           </li>
         ))}
+        {title === "Company" && (
+          <li>
+            <button type="button" onClick={openPreferences} className="inline-block min-h-11 cursor-pointer py-1 text-left transition-colors hover:text-brand-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+              Cookie Preferences
+            </button>
+          </li>
+        )}
       </ul>
     </section>
   );

@@ -8,6 +8,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { SiteLoader } from "@/components/layout/site-loader";
 import { BackToTopButton } from "@/components/layout/back-to-top-button";
 import { ProfileCompletionPrompt } from "@/components/auth/profile-completion-prompt";
+import { CookieConsentProvider } from "@/components/privacy/cookie-consent";
 import "./globals.css";
 
 const montserrat = localFont({
@@ -58,11 +59,13 @@ export default async function RootLayout({
         <div id="site-header-slot" />
         <JsonLd id="website-jsonld" data={websiteStructuredData()} />
         <ToastProvider>
-          <SiteLoader />
-          {children}
-          <ProfileCompletionPrompt />
-          <SiteFooter />
-          <BackToTopButton />
+          <CookieConsentProvider>
+            <SiteLoader />
+            {children}
+            <ProfileCompletionPrompt />
+            <SiteFooter />
+            <BackToTopButton />
+          </CookieConsentProvider>
         </ToastProvider>
       </body>
     </html>
