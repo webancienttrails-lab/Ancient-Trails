@@ -42,7 +42,7 @@ const footerColumns: Array<{
     title: "Company",
     icon: Map,
     links: [
-      { label: "About Us", href: "/#about" },
+      { label: "About Us", href: "/about" },
       { label: "Travel Blog", href: "/blog" },
       { label: "Terms & Conditions", href: "/terms-and-conditions" },
       { label: "Privacy Policy", href: "/privacy-policy" },
