@@ -1920,14 +1920,6 @@ function BookingTable({
         Status
       </th>
 
-      <th className="whitespace-nowrap border-r border-border px-5 py-4 font-bold last:border-r-0">
-        Hold Expiry
-      </th>
-
-      <th className="whitespace-nowrap border-r border-border px-5 py-4 font-bold last:border-r-0">
-        Recovery Expiry
-      </th>
-
       <th className="whitespace-nowrap px-5 py-4 text-right font-bold">
         Actions
       </th>
@@ -1942,7 +1934,7 @@ function BookingTable({
     {isLoading ? (
       <tr>
         <td
-          colSpan={11}
+          colSpan={9}
           className="px-5 py-10 text-center text-xs text-foreground/55"
         >
           Loading bookings...
@@ -1953,7 +1945,7 @@ function BookingTable({
     {!isLoading && bookings.length === 0 ? (
       <tr>
         <td
-          colSpan={11}
+          colSpan={9}
           className="px-5 py-10 text-center text-xs text-foreground/55"
         >
           No bookings found.
@@ -2121,20 +2113,6 @@ function BookingTable({
                   {paymentStatus.label}
                 </span>
                 <BookingReviewLink key={`${booking.id}:${booking.updatedAt}`} booking={booking} compact />
-              </td>
-
-              <td
-                data-label="Hold Expiry"
-                className="whitespace-nowrap border-r border-border px-5 py-4 align-middle text-xs font-medium text-foreground/65"
-              >
-                {booking.holdExpiresAt ? formatDate(booking.holdExpiresAt) : "-"}
-              </td>
-
-              <td
-                data-label="Recovery Expiry"
-                className="whitespace-nowrap border-r border-border px-5 py-4 align-middle text-xs font-medium text-foreground/65"
-              >
-                {booking.recoveryExpiresAt ? formatDate(booking.recoveryExpiresAt) : "-"}
               </td>
 
               {/* ACTIONS */}
