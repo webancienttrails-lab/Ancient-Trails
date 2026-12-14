@@ -41,6 +41,21 @@ function setup(options = {}) {
   return { calls, routes, form, context, async select(method) { context.handlePaymentMethodChange(method); await new Promise(resolve => setImmediate(resolve)); }, async pay(option) { context.handlePayNow(option); await new Promise(resolve => setImmediate(resolve)); }, async open() { await context.handleOpenCheckout(); } };
 }
 
+test("failed unpaid gateway attempts do not lock method selection; verified payments and bank collections do", () => {
+  let expression;
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === "providerPayment") expression = node.initializer.getText(parsed);
+    ts.forEachChild(node, visit);
+  }
+  visit(parsed);
+  assert.ok(expression);
+  for (const [selectedBooking, expected] of [
+    [{ paymentProvider: "razorpay", paymentMethod: "cash", amountPaid: 0, paymentStatus: "failed" }, false],
+    [{ paymentProvider: "razorpay", amountPaid: 2500, paymentStatus: "paid" }, true],
+    [{ hasBankTransfer: true, amountPaid: 0 }, true],
+  ]) assert.equal(vm.runInNewContext(expression, { selectedBooking, Boolean }), expected);
+});
+
 test("Save for Customer Review persists one unpaid booking without opening checkout", async () => {
   const f = setup();
   f.form.paymentMethod = "razorpay";

@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api";
+import { getAdminSession } from "@/lib/admin-auth";
 import type { AdminBooking } from "@/lib/bookings";
 
 type PaymentResponse = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
@@ -40,11 +41,11 @@ export async function openAdminRazorpayCheckout(booking: AdminBooking, paymentOp
   if (typeof window === "undefined") throw new Error("Razorpay checkout requires a browser");
   if (booking.paymentStatus === "paid") throw new Error("This booking has already been paid");
   const token = booking.recoveryUrl ? new URL(booking.recoveryUrl, window.location.origin).searchParams.get("token") : null;
-  if (!token) throw new Error("The secure checkout link is unavailable for this booking");
+  if (!token && !booking.bookingReview?.termsAccepted) throw new Error("Customer terms acceptance is required before checkout");
   await loadCheckout();
   const result = await apiRequest<CheckoutOrder>(
-    "/api/bookings/" + encodeURIComponent(booking.id) + "/recovery/payment/order?token=" + encodeURIComponent(token),
-    { method: "POST", body: JSON.stringify({ paymentOption: paymentOption || booking.paymentOption }) }
+    booking.bookingReview?.termsAccepted ? "/api/admin/bookings/" + encodeURIComponent(booking.id) + "/review-payment/order" : "/api/bookings/" + encodeURIComponent(booking.id) + "/recovery/payment/order?token=" + encodeURIComponent(token || ""),
+    { method: "POST", ...(booking.bookingReview?.termsAccepted ? { headers: { "X-Session-Id": getAdminSession()?.sessionId || "" } } : {}), body: JSON.stringify({ paymentOption: paymentOption || booking.paymentOption }) }
   );
   const order = result.data.checkout;
   const Razorpay = (window as RazorpayWindow).Razorpay;

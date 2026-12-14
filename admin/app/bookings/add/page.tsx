@@ -1550,7 +1550,7 @@ function BookingInnerPageContent() {
   ] =
     useState<AdminBooking | null>(null);
 
-  const providerPayment = Boolean(selectedBooking?.paymentProvider === "razorpay" || selectedBooking?.paymentMode === "bank_transfer" || selectedBooking?.hasBankTransfer || selectedBooking?.paymentMethod === "razorpay");
+  const providerPayment = Boolean(((selectedBooking?.amountPaid || 0) > 0 && (selectedBooking?.paymentProvider === "razorpay" || selectedBooking?.paymentMethod === "razorpay")) || selectedBooking?.hasBankTransfer);
   const paymentAwaitingTerms = mode === "add" || !selectedBooking?.bookingReview?.termsAccepted;
   useEffect(() => {
     if (!selectedBooking?.id || selectedBooking.bookingReview?.termsAccepted) return;
@@ -3666,7 +3666,7 @@ function BookingInnerPageContent() {
                 />
               ) : null}
 
-              {(mode === "add" && bookingForm.paymentMethod === "razorpay" || selectedBooking?.paymentMode === "online" && selectedBooking.paymentStatus !== "paid" && selectedBooking.recoveryUrl) ? (
+              {(mode === "add" && bookingForm.paymentMethod === "razorpay" || selectedBooking && bookingForm.paymentMethod === "razorpay" && selectedBooking.paymentStatus !== "paid" && selectedBooking.bookingReview?.termsAccepted) ? (
                 <div className="flex flex-wrap items-center gap-3 rounded-sm border border-primary/20 p-4 text-sm sm:col-span-2">
                   <Button type="button" disabled={isSaving || !checkoutPaymentOption} onClick={() => void handleOpenCheckout()}>Open Razorpay Checkout</Button>
                   <span>Select Advance or Full, then click Open Razorpay Checkout to pay using UPI, Netbanking or Card. Confirmation follows verified payment.</span>
@@ -3699,7 +3699,7 @@ function BookingInnerPageContent() {
                   </SelectTrigger>
 
                   <SelectContent>
-                    {paymentMethodOptions.filter(method => (mode !== "add" || ["cash", "cheque", "bank_transfer", "razorpay"].includes(method.value)) && (selectedBooking?.paymentMode !== "offline" || selectedBooking.paymentStatus === "paid" || method.value === "cash" || method.value === "cheque")).map(
+                    {paymentMethodOptions.filter(method => mode !== "add" || ["cash", "cheque", "bank_transfer", "razorpay"].includes(method.value)).map(
                       (
                         method
                       ) => (

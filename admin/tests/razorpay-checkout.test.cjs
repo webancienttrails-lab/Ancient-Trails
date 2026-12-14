@@ -9,7 +9,7 @@ const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.Modu
 function setup(options = {}) {
   const calls = [];
   let checkout, failureHandler, closes = 0, scripts = 0;
-  const booking = { id: "booking-test", paymentStatus: "pending", recoveryUrl: "https://tour.example/booking/recover/booking-test?token=test-token" };
+  const booking = { id: "booking-test", paymentStatus: "pending", recoveryUrl: options.review ? "" : "https://tour.example/booking/recover/booking-test?token=test-token", ...(options.review ? { bookingReview: { termsAccepted: true } } : {}) };
   const paid = { ...booking, paymentStatus: "paid", paymentMethod: "upi", ...options.verifiedBooking };
   const response = { razorpay_order_id: "order_test", razorpay_payment_id: "pay_test", razorpay_signature: "test-signature", ...options.response };
   const window = { location: { origin: "https://admin.example" }, setTimeout, clearTimeout };
@@ -26,9 +26,9 @@ function setup(options = {}) {
   const context = { exports: {}, window, URL, document: {
     createElement() { return { remove() {} }; },
     head: { appendChild(script) { scripts++; if (options.scriptError) script.onerror(); else { window.Razorpay = Razorpay; script.onload(); } } },
-  }, require: () => ({ apiRequest: async (url, request) => {
+  }, require: () => ({ getAdminSession: () => ({ sessionId: "fixture-admin-session" }), apiRequest: async (url, request) => {
     calls.push({ url, request });
-    if (url.includes("/recovery/payment/order")) return { data: { checkout: { key: "rzp_test_public", orderId: "order_test", amount: 2000000, currency: "INR", name: "Ancient Trails", description: "Tour payment", prefill: { name: "Test Traveller", email: "traveller@example.com", contact: "+919000000000" } } } };
+    if (url.includes("/recovery/payment/order") || url.includes("/review-payment/order")) return { data: { checkout: { key: "rzp_test_public", orderId: "order_test", amount: 2000000, currency: "INR", name: "Ancient Trails", description: "Tour payment", prefill: { name: "Test Traveller", email: "traveller@example.com", contact: "+919000000000" } } } };
     if (url.endsWith("/payment/verify")) { if (options.verifyError) throw Error("Network unavailable"); return { data: { booking: paid } }; }
     return { data: {} };
   } }) };
@@ -46,6 +46,13 @@ test("opens standard checkout with server pricing and verifies the provider resp
   assert.equal(f.calls.filter(call => call.url.endsWith("/payment/cancel")).length, 0);
   assert.match(f.calls[0].url, /token=test-token/);
 });
+test("accepted review bookings open authenticated admin checkout without a recovery token", async () => {
+  const f = setup({ review: true });
+  await f.run("full");
+  assert.equal(f.calls[0].url, "/api/admin/bookings/booking-test/review-payment/order");
+  assert.equal(f.calls[0].request.headers["X-Session-Id"], "fixture-admin-session");
+});
+
 test("closing checkout cancels the order and keeps the booking unpaid", async () => {
   const f = setup({ action: "dismiss" });
   assert.equal(await f.run(), null);
