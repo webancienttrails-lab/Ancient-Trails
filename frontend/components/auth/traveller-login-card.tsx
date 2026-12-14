@@ -235,8 +235,8 @@ export function TravellerLoginCard() {
   }
 
   async function verifyCurrentOtp(otpValue = otp) {
-    if (!/^\d{6}$/.test(otpValue.trim())) {
-      setOtpError("Enter the 6-digit code.");
+    if (!/^\d{4}$/.test(otpValue.trim())) {
+      setOtpError("Enter the 4-digit code.");
       return;
     }
     setOtpError("");
@@ -305,7 +305,7 @@ export function TravellerLoginCard() {
   useEffect(() => {
     if (
       step !== "otp" ||
-      otp.length !== 6 ||
+      otp.length !== 4 ||
       isVerifyingOtp ||
       autoVerifiedOtpRef.current === otp
     ) {
@@ -546,9 +546,9 @@ export function TravellerLoginCard() {
                   autoComplete="one-time-code"
                   value={otp}
                   onChange={(event) => {
-                    const nextOtp = event.target.value.replace(/\D/g, "").slice(0, 6);
+                    const nextOtp = event.target.value.replace(/\D/g, "").slice(0, 4);
 
-                    if (nextOtp.length < 6) {
+                    if (nextOtp.length < 4) {
                       autoVerifiedOtpRef.current = "";
                     }
 
@@ -556,11 +556,11 @@ export function TravellerLoginCard() {
                     setOtpError("");
                     setErrorMessage("");
                   }}
-                  maxLength={6}
-                  pattern="[0-9]{6}"
+                  maxLength={4}
+                  pattern="[0-9]{4}"
                   aria-invalid={Boolean(otpError)}
                   aria-describedby={otpError ? "login-otp-validity login-otp-error" : "login-otp-validity"}
-                  placeholder="Enter 6-digit OTP"
+                  placeholder="Enter 4-digit OTP"
                   className="h-full min-w-0 flex-1 bg-transparent font-sans text-[14px] text-secondary outline-none placeholder:text-secondary/42"
                   required
                 />

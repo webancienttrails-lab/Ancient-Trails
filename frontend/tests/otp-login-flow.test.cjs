@@ -12,7 +12,7 @@ const compiled = ts.transpileModule(handler.getText(source) + '\nmodule.exports=
 
 function setup(request) {
   const sessions = [], redirects = [], popups = [], errors = [], fieldErrors = [], module = { exports: {} }; let requests = 0;
-  const context = { module, exports: module.exports, mobileNumber: '0000000000', otp: '123456', registrationToken: '',
+  const context = { module, exports: module.exports, mobileNumber: '0000000000', otp: '1234', registrationToken: '',
     isVerifyingOtp: false, verificationRef: { current: null },
     setOtpError: message => fieldErrors.push(message),
     verifyTravellerOtp: async () => { requests++; return request(); },
@@ -52,11 +52,11 @@ test('a failed request releases the in-flight guard so retry remains possible', 
   assert.equal(f.requests(), 2); assert.equal(f.sessions.length, 1);
 });
 
-test('four-digit, short and oversized codes never submit a login request', async () => {
-  for (const code of ['', '1234', '12345', '1234567', 'abcdef']) {
+test('malformed, short and oversized codes never submit a login request', async () => {
+  for (const code of ['', '123', '12345', '123456', 'abcd']) {
     const f = setup(async () => existing); await f.verify(code);
     assert.equal(f.requests(), 0); assert.equal(f.sessions.length, 0);
-    assert.equal(f.fieldErrors.at(-1), 'Enter the 6-digit code.');
+    assert.equal(f.fieldErrors.at(-1), 'Enter the 4-digit code.');
   }
 });
 
@@ -98,9 +98,9 @@ test('valid mobile numbers starting with 6 through 9 request an OTP and advance 
   }
 });
 
-test('login input and automatic verification both require six digits and state five-minute validity', () => {
+test('login input and automatic verification both require four digits and state five-minute validity', () => {
   const text = fs.readFileSync(filename, 'utf8');
-  assert.match(text, /otp\.length !== 6/);
-  assert.match(text, /maxLength=\{6\}/);
+  assert.match(text, /otp\.length !== 4/);
+  assert.match(text, /maxLength=\{4\}/);
   assert.match(text, /Code valid for 5 minutes\./);
 });

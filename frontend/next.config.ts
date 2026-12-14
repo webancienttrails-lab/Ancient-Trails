@@ -42,7 +42,7 @@ const nextConfig: NextConfig = {
         // Trial resource restrictions without blocking login, payments or hydration.
         { key: "Content-Security-Policy-Report-Only", value: contentSecurityPolicy },
       ],
-    }, ...["/booking-confirmed/:path*", "/booking-submitted/:path*", "/bank-transfer/:path*", "/booking/recover/:path*"].map(source => ({
+    }, ...["/booking-confirmed/:path*", "/booking-submitted/:path*", "/bank-transfer/:path*", "/booking/recover/:path*", "/booking/review/:path*"].map(source => ({
       source,
       headers: [
         { key: "Referrer-Policy", value: "no-referrer" },

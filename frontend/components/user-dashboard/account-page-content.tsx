@@ -1091,8 +1091,8 @@ export function AccountPageContent() {
     setStatusMessage("");
     setErrorMessage("");
 
-    if (!/^\d{6}$/.test(trimmedOtp)) {
-      const message = "OTP must be 6 digits.";
+    if (!/^\d{4}$/.test(trimmedOtp)) {
+      const message = "OTP must be 4 digits.";
 
       setErrorMessage(message);
       toast.error("Invalid OTP", message);
@@ -1114,7 +1114,7 @@ export function AccountPageContent() {
   };
 
   const handleMobileOtpChange = (value: string) => {
-    const otpValue = value.replace(/\D/g, "").slice(0, 6);
+    const otpValue = value.replace(/\D/g, "").slice(0, 4);
 
     setMobileOtp(otpValue);
 
@@ -1125,7 +1125,7 @@ export function AccountPageContent() {
     if (
       !isMobileOtpOpen ||
       isVerifyingMobileOtp ||
-      !/^\d{6}$/.test(otpValue)
+      !/^\d{4}$/.test(otpValue)
     ) {
       return;
     }
@@ -1341,7 +1341,7 @@ export function AccountPageContent() {
 
                             {isMobileOtpOpen ? (
                               <p className="font-sans text-[11px] font-medium leading-[1.45] text-secondary/62 sm:col-span-2">
-                                Enter the 6-digit OTP. Code valid for 5 minutes. Your new number will save automatically.
+                                Enter the 4-digit OTP. Code valid for 5 minutes. Your new number will save automatically.
                               </p>
                             ) : null}
                           </div>

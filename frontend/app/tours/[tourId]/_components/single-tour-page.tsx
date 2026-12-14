@@ -4042,8 +4042,8 @@ function PricingPanel({
       return;
     }
 
-    if (!/^\d{6}$/.test(leadOtp.trim())) {
-      const message = "OTP must be 6 digits.";
+    if (!/^\d{4}$/.test(leadOtp.trim())) {
+      const message = "OTP must be 4 digits.";
 
       setLeadAuthError(message);
       toast.error("Invalid OTP", message);
@@ -4969,11 +4969,11 @@ function LeadTravellerVerificationPanel({
               autoComplete="one-time-code"
               className="h-11 min-w-0 rounded-[6px] border border-border bg-background px-3 text-[13px] font-semibold tracking-[0.2em] text-secondary outline-none focus:border-primary focus:ring-3 focus:ring-primary/15"
               inputMode="numeric"
-              maxLength={6}
+              maxLength={4}
               onChange={(event) =>
                 onOtpChange(event.target.value.replace(/\D/g, ""))
               }
-              placeholder="6-digit OTP (valid 5 minutes)"
+              placeholder="4-digit OTP (valid 5 minutes)"
               value={otp}
             />
             <Button
