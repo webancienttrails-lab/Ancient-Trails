@@ -1580,6 +1580,7 @@ async function releasePaymentSessionReservation(
       if (booking && booking.paymentStatus !== "paid") {
         booking.paymentStatus = "failed";
         booking.bookingStatus = "payment_pending";
+        if (booking.bookingReview?.paymentOrderId === claimedPaymentSession.razorpayOrderId) booking.bookingReview.checkoutExpiresAt = null;
         await booking.save({ session: databaseSession });
       }
 
@@ -4329,7 +4330,7 @@ export async function getBookingRecovery(
 
 // Uses the same snapshot, deposit calculation, seat hold, and verified settlement
 // as customer checkout, while keeping the existing admin booking and reference.
-export async function createBookingReviewCheckout(bookingId: string, version: string) {
+export async function createBookingReviewCheckout(bookingId: string, version: string, paymentOption?: "advance" | "full") {
   const booking = await Booking.findById(bookingId);
   if (!booking) throw new HttpError(404, "Booking not found");
   assertReviewPaymentVersion(booking, version);
@@ -4338,12 +4339,13 @@ export async function createBookingReviewCheckout(bookingId: string, version: st
   if (["cancelled", "expired"].includes(booking.bookingStatus || "") || booking.archivedAt) throw new HttpError(410, "This booking is no longer available");
   const tour = await bookingTourModel(booking.tourScope).findOne({ tourId: booking.tourId });
   const { keyId } = getRazorpayCredentials();
-  const amountRupees = getPaymentAmountRupees(createBookingDraftFromBooking(booking), booking.paymentOption || "advance");
+  const amountRupees = getPaymentAmountRupees(createBookingDraftFromBooking(booking), paymentOption || booking.paymentOption || "advance");
   const amount = amountRupees * 100;
   const razorpay = createRazorpayClient();
   let paymentSession = await BookingPaymentSession.findOne({
-    bookingId: booking._id, reviewBookingVersion: version, status: "pending", amount,
+    bookingId: booking._id, reviewBookingVersion: version, status: "pending",
   });
+  if (paymentSession && hasActiveSeatHold(booking) && paymentSession.amount !== amount) throw new HttpError(409, "Close the active checkout before selecting a different payment amount");
   if (!paymentSession || !hasActiveSeatHold(booking)) {
     // Before replacing a cancelled/expired attempt, reconcile a late gateway
     // success so a slow webhook cannot cause the customer to pay twice.
@@ -6089,10 +6091,12 @@ async function updateBookingInternal(
         !["cash", "cheque"].includes(payload.paymentMethod || "")) {
       throw new HttpError(400, "Choose cash or cheque to record an offline payment");
     }
-    if ((existingBooking.paymentProvider === "razorpay" || existingBooking.paymentMode === "online" && existingBooking.paymentMethod === "razorpay") && (payload.amountPaid !== existingBooking.amountPaid || payload.paymentMethod !== existingBooking.paymentMethod)) {
+    if ((existingBooking.amountPaid || 0) > 0 && (existingBooking.paymentProvider === "razorpay" || existingBooking.paymentMode === "online" && existingBooking.paymentMethod === "razorpay") && (payload.amountPaid !== existingBooking.amountPaid || payload.paymentMethod !== existingBooking.paymentMethod)) {
       throw new HttpError(400, "Provider-verified payment details cannot be changed manually");
     }
     const draft = await createBookingDraft(payload, snapshotPayload, existingBooking.airfareExcluded, existingBooking);
+    if ((payload.amountPaid || 0) > (existingBooking.amountPaid || 0) && existingBooking.bookingReview?.checkoutExpiresAt && existingBooking.bookingReview.checkoutExpiresAt > new Date()) throw new HttpError(409, "A customer payment is in progress. Wait for it to complete or close before recording another payment");
+    if ((payload.amountPaid || 0) > (existingBooking.amountPaid || 0) && !["cash", "cheque"].includes(payload.paymentMethod || "")) throw new HttpError(400, "Online and bank-transfer payments must be verified by the payment provider");
     if (existingBooking.cancelledTravellerIds?.length &&
         (payload.totalGuest !== existingBooking.totalGuest || payload.departureId !== existingBooking.departureId ||
          payload.travellers.some((traveller, index) => traveller.id !== (existingBooking.travellers[index]?.id || `guest-${index + 1}`)))) {
@@ -6123,6 +6127,7 @@ async function updateBookingInternal(
       (updatePayload.balanceAmount || 0) > 0;
     const bookingUpdate = {
       ...updatePayload,
+      ...(!(existingBooking.amountPaid || 0) ? { paymentMode: payload.paymentMethod === "razorpay" ? "online" as const : payload.paymentMethod === "bank_transfer" ? "bank_transfer" as const : "offline" as const } : {}),
       offlinePaymentHistory: offlineReceiptHistory(existingBooking, updatePayload.amountPaid || 0, payload.paymentMethod || "Offline", existingBooking.paymentMode || "offline"),
       paymentLifecyclePending: Boolean(existingBooking.paymentLifecyclePending || isPaid && ((updatePayload.amountPaid || 0) >= (updatePayload.grandTotal || 0) || updatePayload.airfareExcluded && !updatePayload.airfareIncludedInTotal && (updatePayload.airFlightCharges || 0) > 0 && (updatePayload.amountPaid || 0) >= (updatePayload.grandTotal || 0) - (updatePayload.airFlightCharges || 0))),
       bookingStatus: isPaid ? "confirmed" : "payment_pending",

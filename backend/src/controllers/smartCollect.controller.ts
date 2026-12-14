@@ -117,16 +117,18 @@ export async function createInitialBankTransfer(request: Request, response: Resp
     });
   });
 }
-async function createExisting(request: Request, response: Response, admin: boolean) {
+async function createExisting(request: Request, response: Response, admin: boolean, review?: { bookingId: string; authorize: () => Promise<void> }) {
   enabled();
   response.setHeader("Cache-Control", "no-store");
-  const owned = admin ? await adminBooking(request) : await customerBooking(request);
+  const owned = review ? await Booking.findById(review.bookingId) : admin ? await adminBooking(request) : await customerBooking(request);
+  if (!owned) throw new HttpError(404, "Booking not found");
   const parsed = z.object({
     purpose: z.enum(["advance", "full", "partial", "final", "additional"]).default("final"),
     amount: z.number().int().positive().max(1000000000).optional(),
   }).strict().safeParse(request.body || {});
   if (!parsed.success) throw new HttpError(400, "Invalid bank-transfer payment request");
   await withBookingCollectionLock(request, async () => {
+    if (review) await review.authorize();
     const booking = await Booking.findById(owned._id).select("+bankTransferToken");
     if (!booking) throw new HttpError(404, "Booking not found");
     assertBookable(booking);
@@ -144,6 +146,7 @@ async function createExisting(request: Request, response: Response, admin: boole
 }
 export const createCustomerBankTransfer = (req: Request, res: Response) => createExisting(req, res, false);
 export const createAdminBankTransfer = (req: Request, res: Response) => createExisting(req, res, true);
+export const createReviewBankTransfer = (req: Request, res: Response, bookingId: string, authorize: () => Promise<void>) => createExisting(req, res, false, { bookingId, authorize });
 export async function getCustomerBankTransfer(request: Request, response: Response) {
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("Cache-Control", "no-store");

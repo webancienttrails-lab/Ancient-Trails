@@ -2,6 +2,7 @@ import { getCancellationRequestPreview, requestBookingCancellation } from "../co
 import { startCancellationRefund, cancelAdminBookingGuests, updateGuestCancellationRefund } from "../controllers/bookingCancellationRequest.controller";
 import { requestAdminBookingLeadOtp, verifyAdminBookingLeadOtp } from "../controllers/bookingLead.controller";
 import { Router } from "express";
+import { createAdminReviewPaymentOrder, createBookingReviewBankTransfer } from "../controllers/bookingReview.controller";
 import { Booking } from "../models/booking.model";
 import { formatBookingReview } from "../services/booking/booking-review-policy";
 import { HttpError } from "../utils/httpError";
@@ -60,6 +61,7 @@ publicBookingRoutes.use("/review", bookingReviewRateLimit);
 publicBookingRoutes.get("/review/:token", getBookingReview);
 publicBookingRoutes.post("/review/:token/submit", submitBookingReview);
 publicBookingRoutes.post("/review/:token/payment/order", createReviewPaymentOrder);
+publicBookingRoutes.post("/review/:token/payment/bank-transfer", createBookingReviewBankTransfer);
 publicBookingRoutes.post("/review/:token/payment/verify", verifyReviewPayment);
 publicBookingRoutes.post("/review/:token/payment/cancel", cancelReviewPayment);
 publicBookingRoutes.get("/payment-receipts/:token.pdf", downloadSharedBookingReceipt);
@@ -96,6 +98,7 @@ publicBookingRoutes.post("/:id/recovery/payment/order", createBookingRecoveryPay
 const router = Router();
 
 router.use(requireAdmin);
+router.post("/:id/review-payment/order", createAdminReviewPaymentOrder);
 router.use(async (request, _response, next) => {
   const parts = request.path.split("/").filter(Boolean);
   const paymentAction = request.method === "POST" && ["payment-links", "bank-transfer", "final-payment-whatsapp"].includes(parts[1] || "");

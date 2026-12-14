@@ -1,12 +1,13 @@
 import type { Request, Response, NextFunction } from "express";
 import { z } from "zod";
+import { createReviewBankTransfer } from "./smartCollect.controller";
 import { Booking, type BookingDocument } from "../models/booking.model";
 import { BookingPaymentSession } from "../models/bookingPaymentSession.model";
 import { HttpError } from "../utils/httpError";
 import { bookingTourModel } from "../services/booking/booking-tour-scope";
 import { sendBookingReviewWhatsapp } from "../services/msg91-whatsapp.service";
-import { bookingReviewUrl, bookingReviewVersion, createReviewToken, formatBookingReview, getReviewTermsVersion, hashReviewToken } from "../services/booking/booking-review-policy";
-import { assertWhatsappLinkCanBeDelivered, cancelBookingPaymentOrder, createBookingReviewCheckout, formatBooking, verifyBookingPayment, withBookingCollectionLockById } from "./booking.controller";
+import { assertReviewCheckoutEditable, bookingReviewUrl, bookingReviewVersion, createReviewToken, formatBookingReview, getReviewTermsVersion, hashReviewToken } from "../services/booking/booking-review-policy";
+import { assertNoSmartCollectIdentifier, assertWhatsappLinkCanBeDelivered, cancelBookingPaymentOrder, createBookingReviewCheckout, formatBooking, verifyBookingPayment, withBookingCollectionLockById } from "./booking.controller";
 
 const acceptanceSchema = z.object({ termsAccepted: z.literal(true), bookingVersion: z.string().regex(/^[a-f0-9]{64}$/), termsVersion: z.string().min(1).max(100) });
 const linkSchema = z.object({ sendWhatsapp: z.boolean().optional(), token: z.string().regex(/^[a-f0-9]{64}$/).optional() });
@@ -18,7 +19,7 @@ function privateHeaders(response: Response) {
 // Existing payment handlers perform all verification/settlement, while the review
 // endpoint returns only its own allowlisted DTO instead of unrelated booking links.
 function paymentResponseSink() {
-  return { status() { return this; }, json() { return this; } } as unknown as Response;
+  return { status() { return this; }, setHeader() { return this; }, json() { return this; } } as unknown as Response;
 }
 
 function assertAvailable(booking: BookingDocument | null): asserts booking is BookingDocument {
@@ -145,6 +146,12 @@ export async function submitBookingReview(request: Request, response: Response) 
   await withBookingCollectionLockById(String(initial._id), async () => {
     const booking = await findReview(request.params.token);
     await acceptReview(request, booking);
+    if (request.body?.paymentMethod === "offline") {
+      assertReviewCheckoutEditable(booking.bookingReview);
+      await assertNoSmartCollectIdentifier(String(booking._id));
+      if ((booking.amountPaid || 0) > 0) throw new HttpError(409, "Payment is already recorded");
+      await Booking.updateOne({ _id: booking._id }, { $set: { paymentMode: "offline", paymentMethod: "cash" } });
+    }
     await Booking.updateOne({ _id: booking._id, "bookingReview.confirmedAt": null }, { $set: { "bookingReview.confirmedAt": new Date() } });
     response.json({ success: true, message: "Booking confirmed by customer; payment has not been taken", data: await reviewPayload((await Booking.findById(booking._id))!) });
   });
@@ -156,10 +163,46 @@ export async function createReviewPaymentOrder(request: Request, response: Respo
   await withBookingCollectionLockById(String(initial._id), async () => {
     const booking = await findReview(request.params.token);
     const version = await acceptReview(request, booking);
-    const order = await createBookingReviewCheckout(String(booking._id), version);
+    const option = z.enum(["advance", "full"]).optional().safeParse(request.body?.paymentOption);
+    if (!option.success) throw new HttpError(400, "Invalid payment option");
+    const order = await createBookingReviewCheckout(String(booking._id), version, option.data);
     await Booking.updateOne({ _id: booking._id, "bookingReview.confirmedAt": null }, { $set: { "bookingReview.confirmedAt": new Date() } });
     response.status(201).json({ success: true, data: order });
   });
+}
+
+export async function createAdminReviewPaymentOrder(request: Request, response: Response) {
+  await withBookingCollectionLockById(String(request.params.id), async () => {
+    const booking = await Booking.findById(request.params.id);
+    assertAvailable(booking);
+    if (!formatBookingReview(booking)?.termsAccepted) throw new HttpError(409, "Customer terms acceptance is required before payment");
+    const option = z.enum(["advance", "full"]).optional().safeParse(request.body?.paymentOption);
+    if (!option.success) throw new HttpError(400, "Invalid payment option");
+    const order = await createBookingReviewCheckout(String(booking._id), bookingReviewVersion(booking), option.data);
+    response.status(201).json({ success: true, data: order });
+  });
+}
+
+export async function createBookingReviewBankTransfer(request: Request, response: Response) {
+  privateHeaders(response);
+  const booking = await findReview(request.params.token);
+  const acceptanceBody = request.body;
+  const option = z.enum(["advance", "full"]).safeParse(acceptanceBody?.paymentOption);
+  if (!option.success) throw new HttpError(400, "Choose advance or full payment");
+  request.params.id = String(booking._id);
+  request.body = { purpose: option.data };
+  const sink = paymentResponseSink();
+  let accounts: unknown[] = [];
+  sink.json = function(body) { accounts = body.data?.accounts || []; return this; };
+  await createReviewBankTransfer(request, sink, String(booking._id), async () => {
+    const current = await findReview(request.params.token);
+    const bankBody = request.body;
+    assertReviewCheckoutEditable(current.bookingReview);
+    request.body = acceptanceBody;
+    try { await acceptReview(request, current); } finally { request.body = bankBody; }
+  });
+  await Booking.updateOne({ _id: booking._id, "bookingReview.confirmedAt": null }, { $set: { "bookingReview.confirmedAt": new Date() } });
+  response.json({ success: true, data: { accounts } });
 }
 
 export async function verifyReviewPayment(request: Request, response: Response) {

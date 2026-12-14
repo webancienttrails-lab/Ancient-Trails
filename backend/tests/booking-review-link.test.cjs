@@ -72,7 +72,7 @@ function setup(t) {
   let payment = { amount: 2500 * 100, currency: 'INR', status: 'captured', order_id: 'order_review_1', method: 'upi' };
   let previousPayments = [], lookupFailure = false;
   t.mock.method(Razorpay.prototype, 'addResources', function () {
-    this.orders = { create: async data => { orders++; assert.equal(data.amount, booking.paymentOption === 'full' ? 1000000 : 250000); return { id: 'order_review_' + orders }; },
+    this.orders = { create: async data => { orders++; assert.ok([1000000, 250000].includes(data.amount)); return { id: 'order_review_' + orders }; },
       fetchPayments: async () => { if (lookupFailure) throw Error('Provider unavailable'); return { items: previousPayments }; } };
     this.payments = { fetch: async () => { paymentFetches++; return payment; } };
   });
@@ -249,6 +249,36 @@ test('full payment uses the saved total, never a client supplied price', async t
   const res = response(); await controller.createReviewPaymentOrder(f.request({ ...f.acceptance(), amount: 1, grandTotal: 1 }), res);
   assert.equal(res.body.data.checkout.amount, 1000000);
   assert.equal(res.body.data.checkout.amountRupees, 10000);
+});
+
+test('customer can select full payment without changing the accepted booking snapshot', async t => {
+  const f = setup(t), version = policy.bookingReviewVersion(f.booking);
+  const res = response(); await controller.createReviewPaymentOrder(f.request({ ...f.acceptance(), paymentOption: 'full' }), res);
+  assert.equal(res.body.data.checkout.amount, 1000000);
+  assert.equal(policy.bookingReviewVersion(f.booking), version);
+  assert.equal(f.booking.paymentOption, 'advance');
+});
+
+test('offline choice records confirmation without charging or creating another booking', async t => {
+  const f = setup(t);
+  await controller.submitBookingReview(f.request({ ...f.acceptance(), paymentMethod: 'offline' }), response());
+  assert.equal(f.booking.paymentMode, 'offline'); assert.equal(f.booking.amountPaid, 0);
+  assert.ok(f.booking.bookingReview.confirmedAt); assert.equal(f.counts().orders, 0);
+});
+
+test('review bank transfer reuses the existing bank service after server terms validation', async t => {
+  const f = setup(t), bank = require('../dist/controllers/smartCollect.controller');
+  t.mock.method(bank, 'createReviewBankTransfer', async (req, res, id, authorize) => {
+    res.setHeader('Cache-Control', 'no-store');
+    assert.equal(id, f.booking.id); assert.deepEqual(req.body, { purpose: 'advance' });
+    await authorize();
+    assert.equal(f.booking.bookingReview.termsAccepted, true);
+    res.json({ data: { accounts: [{ id: 'fixture-account', accountNumber: 'test-account' }], accessToken: 'private-bank-token' } });
+  });
+  const res = response(); await controller.createBookingReviewBankTransfer(f.request({ ...f.acceptance(), paymentOption: 'advance' }), res);
+  assert.equal(res.body.data.accounts[0].id, 'fixture-account');
+  assert.ok(!JSON.stringify(res.body).includes('private-bank-token'));
+  assert.equal(f.booking.amountPaid, 0);
 });
 
 test('concurrent Pay Now requests cannot create competing orders or seat holds', async t => {
