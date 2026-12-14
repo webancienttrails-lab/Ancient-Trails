@@ -120,10 +120,17 @@ export default function UsersPage() {
   const [selectedStatus, setSelectedStatus] = useState("All Status");
   const [selectedRegistration, setSelectedRegistration] = useState("All Time");
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [travellerOnly, setTravellerOnly] = useState(true);
   const [isAddAdminOpen, setIsAddAdminOpen] = useState(false);
 
   useEffect(() => {
-    const sync = () => setIsSuperAdmin(Boolean(getAdminSession()?.user.roles.includes("super_admin")));
+    const sync = () => {
+      const roles = getAdminSession()?.user.roles || [];
+      setIsSuperAdmin(roles.includes("super_admin"));
+      const restricted = roles.includes("staff") && !roles.some(role => role === "admin" || role.endsWith("_admin"));
+      setTravellerOnly(restricted);
+      if (restricted) setActiveTab("traveller");
+    };
     sync();
     return listenForAdminSessionChanges(sync);
   }, []);
@@ -145,7 +152,7 @@ export default function UsersPage() {
   }, []);
 
   const tabUsers = users.filter((user) =>
-    activeTab === "traveller" ? user.role === "Traveller" : user.role !== "Traveller"
+    activeTab === "traveller" || travellerOnly ? user.role === "Traveller" : user.role !== "Traveller"
   );
 
   const filteredUsers = useMemo(() => {
@@ -208,7 +215,7 @@ export default function UsersPage() {
           </div>
           <div className="flex gap-2">
             <Button type="button" variant={activeTab === "traveller" ? "default" : "outline"} onClick={() => setActiveTab("traveller")} className="h-11 rounded-sm px-4 text-xs font-bold">Traveller</Button>
-            <Button type="button" variant={activeTab === "admin" ? "default" : "outline"} onClick={() => setActiveTab("admin")} className="h-11 rounded-sm px-4 text-xs font-bold">Admin</Button>
+            {!travellerOnly ? <Button type="button" variant={activeTab === "admin" ? "default" : "outline"} onClick={() => setActiveTab("admin")} className="h-11 rounded-sm px-4 text-xs font-bold">Admin</Button> : null}
           </div>
         </section>
 
