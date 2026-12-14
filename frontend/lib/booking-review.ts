@@ -11,7 +11,7 @@ export type BookingReviewData = {
   review: BookingReviewState;
   termsHref: string;
 };
-export type ReviewAcceptance = { termsAccepted: true; bookingVersion: string; termsVersion: string };
+export type ReviewAcceptance = { termsAccepted: true; bookingVersion: string; termsVersion: string; paymentOption?: "advance" | "full"; paymentMethod?: "offline" };
 export class BookingReviewError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }

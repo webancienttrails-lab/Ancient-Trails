@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, CheckCircle2, CreditCard, Loader2, ShieldCheck, Users } from "lucide-react";
 import { Header } from "@/components/layout/header";
+import { PaymentChoiceModal } from "@/components/tours/payment-choice-modal";
 import { Button } from "@/components/ui/button";
 import { AirfareDisclosure } from "@/components/airfare-disclosure";
 import { bookingReviewRequest, BookingReviewError, payBookingReview, type BookingReviewData, type ReviewAcceptance } from "@/lib/booking-review";
@@ -27,6 +28,8 @@ export function BookingReviewPage({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const inProgress = useRef(false);
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [bankAccounts, setBankAccounts] = useState<Array<{ id: string; beneficiaryName: string; accountNumber: string; ifsc: string; bankName: string; amountRequested: number }>>([]);
 
   const refresh = useCallback(async () => {
     const result = await bookingReviewRequest<BookingReviewData>(token);
@@ -41,18 +44,26 @@ export function BookingReviewPage({ token }: { token: string }) {
     return () => { active = false; };
   }, [token]);
 
-  async function act(pay: boolean) {
+  async function act(pay: boolean, paymentOption?: "advance" | "full", bank = false, offline = false) {
     if (!data || !accepted || inProgress.current) return;
     inProgress.current = true; setBusy(true); setError(""); setMessage("");
-    const acceptance: ReviewAcceptance = { termsAccepted: true, bookingVersion: data.review.bookingVersion, termsVersion: data.review.termsVersion };
+    const acceptance: ReviewAcceptance = { termsAccepted: true, bookingVersion: data.review.bookingVersion, termsVersion: data.review.termsVersion, ...(paymentOption ? { paymentOption } : {}), ...(offline ? { paymentMethod: "offline" as const } : {}) };
     try {
-      if (pay) {
+      if (bank) {
+        const result = await bookingReviewRequest<{ accounts: typeof bankAccounts }>(token, "payment/bank-transfer", acceptance);
+        setBankAccounts(result.accounts);
+        setPaymentOpen(false);
+        setMessage("Use these bank details to transfer the selected amount. Payment is confirmed only after bank verification.");
+        await refresh();
+      } else if (pay) {
+        setPaymentOpen(false);
         const paid = await payBookingReview(token, acceptance, data.booking.id);
         setMessage(paid ? "Payment verified. Thank you for booking with Ancient Trails." : "Checkout closed. No payment has been confirmed from this attempt.");
         await refresh();
       } else {
         const result = await bookingReviewRequest<BookingReviewData>(token, "submit", acceptance);
         setData(result);
+        setPaymentOpen(false);
         setMessage("Your booking confirmation has been recorded. No payment was taken.");
       }
     } catch (error) {
@@ -142,9 +153,11 @@ export function BookingReviewPage({ token }: { token: string }) {
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
               <Button type="button" variant="outline" disabled={!accepted || busy || Boolean(data.review.confirmedAt)} onClick={() => void act(false)}>{busy ? "Please wait…" : "Submit Booking"}</Button>
-              <Button type="button" disabled={!accepted || busy || paid} onClick={() => void act(true)}><CreditCard className="size-4" />{busy ? "Please wait…" : paid ? "Payment Verified" : "Pay Now"}</Button>
+              <Button type="button" disabled={!accepted || busy || paid} onClick={() => setPaymentOpen(true)}><CreditCard className="size-4" />{busy ? "Please wait…" : paid ? "Payment Verified" : "Pay Now"}</Button>
             </div>
             <p className="text-xs leading-relaxed text-secondary/60">Submit Booking records your confirmation without taking payment. Pay Now opens our secure payment gateway. Please contact Ancient Trails if any detail needs correcting.</p>
+            {bankAccounts.map(account => <Details key={account.id} title="Bank Transfer Details"><dl><Row label="Beneficiary" value={account.beneficiaryName} /><Row label="Account number" value={account.accountNumber} /><Row label="IFSC" value={account.ifsc} /><Row label="Bank" value={account.bankName} /><Row label="Transfer amount" value={money(account.amountRequested)} /></dl></Details>)}
+            {paymentOpen ? <PaymentChoiceModal advanceAmount={booking.depositAmount || booking.grandTotal || 0} fullAmount={booking.grandTotal || 0} balanceAmount={Math.max(0, (booking.grandTotal || 0) - (booking.depositAmount || 0))} isBusy={busy} onClose={() => setPaymentOpen(false)} onPayAdvance={() => void act(true, "advance")} onPayFull={() => void act(true, "full")} onPayBankTransfer={option => void act(false, option, true)} onPayOffline={() => void act(false, undefined, false, true)} /> : null}
           </> : null}
         </div>
       </div>

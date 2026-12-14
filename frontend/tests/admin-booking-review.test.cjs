@@ -28,7 +28,7 @@ function render({ accepted = false, confirmed = false, paid = false, busy = fals
     accommodationDetails: { singleOccupancyOneRoom: 1 }, grandTotal: 10000, depositAmount: 2500, balanceAmount: 10000, amountPaid: 0,
     pricingSnapshot: { departureDate: '2027-04-01', returnDate: '2027-04-03', accommodation: { optionTitle: 'Single occupancy' } } };
   const data = { booking, tour: { name: 'Fixture Heritage Tour' }, review: { bookingVersion: 'a'.repeat(64), termsVersion: '2020-05-31', confirmedAt: confirmed ? '2026-12-14' : null }, termsHref: '/terms-and-conditions' };
-  const states = [data, accepted, busy, '', '']; let index = 0;
+  const states = [data, accepted, busy, '', '', false, []]; let index = 0;
   const exports = {};
   const imported = id => {
     if (id === 'react') return { useState: () => [states[index++], () => {}], useCallback: fn => fn, useEffect: () => {}, useRef: () => ({ current: false }) };

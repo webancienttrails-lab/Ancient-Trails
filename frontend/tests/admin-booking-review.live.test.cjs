@@ -87,6 +87,11 @@ test('admin booking review at 375, 768 and 1280 px gates both actions and verifi
     await waitFor("document.body.textContent.includes('No payment was taken')", 'confirmation without payment');
     assert.deepEqual(await evaluate('window.__reviewActions'), ['submit']);
     await evaluate("[...document.querySelectorAll('[data-booking-review] button')].find(b=>b.textContent.trim()==='Pay Now').click()");
+    await waitFor("document.body.textContent.includes('Choose Payment Method')", 'normal payment options');
+    assert.equal(await evaluate("document.body.textContent.includes('NEFT / RTGS / IMPS') && document.body.textContent.includes('Cash / Cheque')"), true);
+    await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Online Payment') && b.textContent.includes('UPI')).click()");
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Pay Full'))", 'advance and full choices');
+    await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Pay Full')).click()");
     await waitFor("document.body.textContent.includes('Payment Verified')", 'gateway verification updates status');
     assert.deepEqual(await evaluate('window.__reviewActions'), ['submit', 'payment/order', 'payment/verify']);
   }
