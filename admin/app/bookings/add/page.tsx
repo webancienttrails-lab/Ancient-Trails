@@ -177,16 +177,8 @@ const paymentMethodOptions: Array<{
 }> = [
   { label: "Cash", value: "cash" },
   { label: "Cheque", value: "cheque" },
-  { label: "NEFT", value: "neft" },
-  { label: "IMPS", value: "imps" },
-  { label: "RTGS", value: "rtgs" },
   { label: "Bank Transfer (NEFT / IMPS / RTGS)", value: "bank_transfer" },
-  { label: "Online (UPI / Netbanking / Card)", value: "razorpay" },
-  { label: "UPI", value: "upi" },
-  { label: "Netbanking", value: "netbanking" },
-  { label: "Card", value: "card" },
-  { label: "Wallet", value: "wallet" },
-  { label: "EMI", value: "emi" },
+  { label: "Online Payment", value: "razorpay" },
 ];
 
 const paymentLinkPurposeOptions: Array<{
@@ -2581,7 +2573,7 @@ function BookingInnerPageContent() {
       ...(methodOverride ? { paymentMethod: methodOverride } : {}),
       ...(paymentOptionOverride ? { paymentOption: paymentOptionOverride } : {}),
     };
-    const externalPayment = mode === "add" && ["razorpay", "bank_transfer"].includes(form.paymentMethod);
+    const externalPayment = ["razorpay", "bank_transfer"].includes(form.paymentMethod);
     if (
       mode === "view" ||
       mode === "invalid"
@@ -2664,6 +2656,7 @@ function BookingInnerPageContent() {
         mode === "edit" &&
         bookingId
       ) {
+        if (form.paymentMethod === "bank_transfer" && selectedBooking) payload.paymentOption = selectedBooking.paymentOption;
         if (selectedBooking?.cancelledTravellerIds?.length) {
           payload.travellers = payload.travellers?.map((traveller, index) => ({ ...traveller,
             id: selectedBooking.travellers?.[index]?.id || `guest-${index + 1}` }));
@@ -2678,6 +2671,14 @@ function BookingInnerPageContent() {
           "Booking updated",
           response.message
         );
+
+        if (form.paymentMethod === "bank_transfer" && response.data.booking.bookingReview?.termsAccepted) {
+          savedPaymentBooking.current = response.data.booking;
+          await createAdminBankTransfer(response.data.booking.id, { purpose: paymentOptionOverride || form.paymentOption });
+          router.push("/bookings/bank-transfer/?bookingId=" + encodeURIComponent(response.data.booking.id));
+          router.refresh();
+          return;
+        }
 
         router.push(
           `/bookings/view?bookingId=${encodeURIComponent(
@@ -3673,6 +3674,21 @@ function BookingInnerPageContent() {
                 </div>
               ) : null}
               {mode === "add" ? <p className="text-sm text-foreground/65 sm:col-span-2">Choose Online for UPI, Netbanking or Card checkout, Bank Transfer for NEFT / IMPS / RTGS, or Cash / Cheque for an offline receipt. Online and bank-transfer bookings remain pending until payment is verified. Enter only money actually received for Cash or Cheque; use 0 for an unpaid request.</p> : null}
+              {selectedBooking && bookingForm.paymentMethod === "bank_transfer" && !paymentAwaitingTerms ? (
+                <div className="flex flex-wrap items-center gap-3 rounded-sm border border-primary/20 p-4 text-sm sm:col-span-2">
+                  <Button type="button" disabled={isSaving} onClick={async () => {
+                    if (selectedBooking.hasBankTransfer) { router.push("/bookings/bank-transfer/?bookingId=" + encodeURIComponent(selectedBooking.id)); return; }
+                    if (mode === "edit") { if (bookingFormRef.current?.reportValidity()) await saveBooking(undefined, checkoutPaymentOption || bookingForm.paymentOption); return; }
+                    setIsSaving(true);
+                    try {
+                      await createAdminBankTransfer(selectedBooking.id, { purpose: checkoutPaymentOption || bookingForm.paymentOption });
+                      router.push("/bookings/bank-transfer/?bookingId=" + encodeURIComponent(selectedBooking.id));
+                    } catch (error) { toast.error("Bank details unavailable", getErrorMessage(error)); }
+                    finally { setIsSaving(false); }
+                  }}>Get Bank Details</Button>
+                  <span>Generate bank details for NEFT / IMPS / RTGS. Payment is recorded only after bank verification.</span>
+                </div>
+              ) : null}
               {selectedBooking?.paymentMode === "offline" && selectedBooking.paymentStatus !== "paid" ? (
                 <div className="rounded-sm border border-primary/20 bg-primary/5 px-4 py-3 text-sm sm:col-span-2">
                   Offline payment pending. Choose Cash or Cheque and enter the amount actually received, then click Mark Paid. The traveller will receive confirmation after payment is recorded.
@@ -3685,9 +3701,7 @@ function BookingInnerPageContent() {
               >
                 <Select
                   disabled={paymentAwaitingTerms || isReadOnly || providerPayment || isSaving}
-                  value={
-                    bookingForm.paymentMethod
-                  }
+                  value={!bookingForm.paymentMethod ? "" : paymentMethodOptions.some(method => method.value === bookingForm.paymentMethod) ? bookingForm.paymentMethod : ["neft", "imps", "rtgs"].includes(bookingForm.paymentMethod) ? "bank_transfer" : "razorpay"}
                   onValueChange={value => handlePaymentMethodChange(value as BookingPaymentMethod)}
                 >
                   <SelectTrigger
@@ -3695,11 +3709,11 @@ function BookingInnerPageContent() {
                       inputClassName
                     }
                   >
-                    <SelectValue>{paymentMethodOptions.find(method => method.value === bookingForm.paymentMethod)?.label || "Select payment method"}</SelectValue>
+                    <SelectValue>{paymentMethodOptions.find(method => method.value === bookingForm.paymentMethod)?.label || (["neft", "imps", "rtgs"].includes(bookingForm.paymentMethod) ? "Bank Transfer (NEFT / IMPS / RTGS)" : bookingForm.paymentMethod ? "Online Payment" : "Select payment method")}</SelectValue>
                   </SelectTrigger>
 
                   <SelectContent>
-                    {paymentMethodOptions.filter(method => mode !== "add" || ["cash", "cheque", "bank_transfer", "razorpay"].includes(method.value)).map(
+                    {paymentMethodOptions.map(
                       (
                         method
                       ) => (
@@ -3795,7 +3809,7 @@ function BookingInnerPageContent() {
                 <input
                   min={0}
                   type="number"
-                  readOnly={isReadOnly || providerPayment || newExternalPayment}
+                  readOnly={isReadOnly || providerPayment || newExternalPayment || ["bank_transfer", "razorpay"].includes(bookingForm.paymentMethod)}
                   value={newExternalPayment ? "0" : bookingForm.amountPaid}
                   onChange={(
                     event

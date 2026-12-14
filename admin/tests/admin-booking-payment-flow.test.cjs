@@ -56,6 +56,31 @@ test("failed unpaid gateway attempts do not lock method selection; verified paym
   ]) assert.equal(vm.runInNewContext(expression, { selectedBooking, Boolean }), expected);
 });
 
+test("admin selector offers exactly Cash, Cheque, Bank Transfer and Online Payment", () => {
+  let options;
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === "paymentMethodOptions") options = vm.runInNewContext(node.initializer.getText(parsed));
+    ts.forEachChild(node, visit);
+  }
+  visit(parsed);
+  assert.deepEqual(Array.from(options, option => option.value), ["cash", "cheque", "bank_transfer", "razorpay"]);
+});
+
+test("saved accepted booking generates verified bank details without requiring an offline amount", async () => {
+  const saved = { id: "existing-booking", paymentOption: "advance", amountPaid: 0, bookingReview: { termsAccepted: true } };
+  const f = setup({ selectedBooking: saved });
+  f.context.mode = "edit"; f.context.bookingId = saved.id;
+  f.context.updateAdminBooking = async (id, payload) => {
+    assert.equal(id, saved.id); assert.equal(payload.paymentOption, "advance");
+    return { data: { booking: saved }, message: "Saved" };
+  };
+  await f.context.saveBooking("bank_transfer", "full");
+  const bank = f.calls.find(call => call[0] === "bank");
+  assert.ok(bank); assert.equal(bank[1], saved.id); assert.equal(bank[2].purpose, "full");
+  assert.equal(f.calls.filter(call => call[0] === "create" || call[0] === "checkout").length, 0);
+  assert.match(f.routes[0], /bookings\/bank-transfer/);
+});
+
 test("Save for Customer Review persists one unpaid booking without opening checkout", async () => {
   const f = setup();
   f.form.paymentMethod = "razorpay";
