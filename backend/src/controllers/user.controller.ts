@@ -238,12 +238,18 @@ function formatUser(user: UserDocument) {
 }
 
 export async function listAdminUsers(
-  _request: Request,
+  request: Request,
   response: Response
 ): Promise<void> {
-  const users = await User.find({
-    roles: { $ne: UserRole.SUPER_ADMIN },
+  const [scheme, token] = request.headers.authorization?.split(" ") || [];
+  if (scheme !== "Bearer" || !token) throw new HttpError(401, "Please sign in to continue");
+  const actor = await User.findById(verifyAuthToken(token).userId);
+  if (!actor || actor.status !== UserStatus.ACTIVE || !actor.roles.some(isAdminRole)) throw new HttpError(403, "Admin access is required");
+  const travellerOnly = actor.roles.includes(UserRole.STAFF) && !actor.roles.some(role => role === "admin" || role.endsWith("_admin"));
+  const foundUsers = await User.find({
+    roles: travellerOnly ? { $in: [UserRole.TRAVELLER], $not: { $elemMatch: { $ne: UserRole.TRAVELLER } } } : { $ne: UserRole.SUPER_ADMIN },
   }).sort({ createdAt: -1 }).limit(1000);
+  const users = travellerOnly ? foundUsers.filter(user => user.roles.length > 0 && user.roles.every(role => role === UserRole.TRAVELLER)) : foundUsers;
 
   const travellers = users.filter((user) => user.roles.includes(UserRole.TRAVELLER));
   const admins = users.filter((user) => user.roles.some((role) => role !== UserRole.TRAVELLER));

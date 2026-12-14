@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { User } = require('../dist/models/user.model');
-const { updateAdminUser } = require('../dist/controllers/user.controller');
+const { listAdminUsers, updateAdminUser } = require('../dist/controllers/user.controller');
 const userRoutes = require('../dist/routes/user.routes').default;
 const { signAuthToken } = require('../dist/utils/jwt');
 
@@ -19,6 +19,33 @@ function setup(t, actorRoles = ['admin'], targetRoles = ['traveller']) {
   return { actor, target, headers, saves: () => saves, request: body => ({ headers, params: { id: target.id }, body }) };
 }
 const response = () => ({ body: null, json(body) { this.body = body; } });
+
+test('staff directory exposes only pure traveller accounts and no administrator statistics', async t => {
+  const f = setup(t, ['staff']);
+  const users = [['traveller'], ['admin'], ['staff'], ['expert'], ['traveller', 'staff'], ['traveller', 'admin'], ['traveller', 'super_admin']]
+    .map((roles, index) => new User({ firstName: `Fixture ${index}`, roles, createdAt: new Date() }));
+  let filter;
+  t.mock.method(User, 'find', value => { filter = value; return { sort() { return this; }, limit: async () => users }; });
+  const res = response();
+  await listAdminUsers({ headers: f.headers, query: { role: 'admin' } }, res);
+  assert.deepEqual(filter.roles, { $in: ['traveller'], $not: { $elemMatch: { $ne: 'traveller' } } });
+  assert.deepEqual(res.body.data.users.map(user => user.id), [users[0].id]);
+  assert.equal(res.body.data.stats.travellers.total, 1);
+  assert.deepEqual(res.body.data.stats.admins, { expert: 0, staff: 0, admin: 0 });
+});
+
+for (const roles of [['admin'], ['super_admin'], ['staff', 'super_admin']]) {
+  test(`administrator directory visibility is preserved for ${roles.join('+')}`, async t => {
+    const f = setup(t, roles);
+    const users = [new User({ roles: ['traveller'], createdAt: new Date() }), new User({ roles: ['staff'], createdAt: new Date() })];
+    t.mock.method(User, 'find', filter => {
+      assert.deepEqual(filter.roles, { $ne: 'super_admin' });
+      return { sort() { return this; }, limit: async () => users };
+    });
+    const res = response(); await listAdminUsers({ headers: f.headers }, res);
+    assert.equal(res.body.data.users.length, 2);
+  });
+}
 
 test('incomplete OTP profile can be edited without changing verified mobile, role or status', async t => {
   const f = setup(t), res = response();
