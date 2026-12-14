@@ -145,6 +145,7 @@ export type BookingHotelDetail = { destination: string; hotel: string; category:
 export type BookingFlightDetail = { transportType?: "flight" | "train"; from: string; to: string; airline: string; seats: number; dateTime: string };
 
 export type AdminBooking = {
+  bookingReview?: BookingReviewState | null;
   invoiceNumber?: string;
   invoiceIssuedAt?: string;
   cancelledTravellerIds?: string[];
@@ -233,6 +234,28 @@ export type AdminBooking = {
   createdAt: string;
   updatedAt: string;
 };
+
+export type BookingReviewState = {
+  bookingVersion: string; termsVersion: string; termsAccepted: boolean;
+  acceptedAt: string | null; acceptedTermsVersion: string; acceptedBookingVersion: string;
+  confirmedAt: string | null; linkStatus: "active" | "expired" | "revoked";
+  expiresAt: string | null; generatedAt: string | null;
+  whatsappStatus: "not_sent" | "sending" | "sent" | "failed";
+  whatsappSentAt: string | null; whatsappError: string; paymentStatus: string;
+  checkoutExpiresAt: string | null;
+};
+
+export function generateAdminBookingReviewLink(id: string, options: { sendWhatsapp?: boolean; token?: string } = {}) {
+  return apiRequest<{ url: string; bookingReview: BookingReviewState }>(`/api/admin/bookings/${encodeURIComponent(id)}/review-link`, {
+    method: "POST", headers: getAdminHeaders(), body: JSON.stringify(options),
+  });
+}
+
+export function revokeAdminBookingReviewLink(id: string) {
+  return apiRequest<{ bookingReview: BookingReviewState }>(`/api/admin/bookings/${encodeURIComponent(id)}/review-link`, {
+    method: "DELETE", headers: getAdminHeaders(),
+  });
+}
 
 export type BookingPaymentLinkRequest = {
   id: string;

@@ -2,7 +2,7 @@
 
 import { openAdminRazorpayCheckout } from "@/lib/razorpay-checkout";
 import { createAdminBankTransfer } from "@/lib/bank-transfer";
-import { formatBookingPaymentMethod, requestAdminLeadOtp, verifyAdminLeadOtp } from "@/lib/bookings";
+import { formatBookingPaymentMethod } from "@/lib/bookings";
 import { BookingBankTransferHistory } from "@/components/booking-bank-transfer-history";
 import { AirfareDisclosure } from "@/components/airfare-disclosure";
 import { isAirfareExcluded } from "@/lib/airfare";
@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { AdminDashboardShell } from "@/components/admin-dashboard/admin-dashboard-shell";
+import { BookingReviewLink } from "@/components/booking-review-link";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 
@@ -54,6 +55,7 @@ import { useToast } from "@/components/ui/toast";
 import {
   cancelAdminBookingPaymentLink,
   createAdminBooking,
+  generateAdminBookingReviewLink,
   createAdminBookingPaymentLink,
   getBookingKycDocumentUrl,
   listAdminBookingAccommodationOptions,
@@ -1528,50 +1530,7 @@ function BookingInnerPageContent() {
   const paymentInProgress = useRef(false);
   const savedPaymentBooking = useRef<AdminBooking | null>(null);
 
-  const [leadOtp, setLeadOtp] = useState("");
-  const [leadOtpSentTo, setLeadOtpSentTo] = useState("");
-  const [leadVerification, setLeadVerification] = useState<{ phone: string; token: string } | null>(null);
-  const [leadOtpBusy, setLeadOtpBusy] = useState(false);
-  const [leadOtpResendAt, setLeadOtpResendAt] = useState(0);
-  const leadPhone = (bookingForm.guestDetails[0]?.countryCode || "") + ":" + (bookingForm.guestDetails[0]?.mobileNumber || "");
-  const currentLeadPhone = useRef(leadPhone);
-  useEffect(() => { currentLeadPhone.current = leadPhone; }, [leadPhone]);
-  const leadVerified = leadVerification?.phone === leadPhone;
   const newExternalPayment = mode === "add" && ["bank_transfer", "razorpay"].includes(bookingForm.paymentMethod);
-
-  async function sendLeadOtp() {
-    const guest = bookingForm.guestDetails[0];
-    if (!guest?.mobileNumber || leadOtpBusy) return;
-    if (Date.now() < leadOtpResendAt) { toast.error("Please wait", "Wait 60 seconds before requesting another OTP."); return; }
-    const phone = leadPhone;
-    setLeadOtpBusy(true);
-    try {
-      await requestAdminLeadOtp({ countryCode: guest.countryCode, mobileNumber: guest.mobileNumber });
-      if (currentLeadPhone.current !== phone) return;
-      setLeadOtpSentTo(phone); setLeadOtp(""); setLeadVerification(null); setLeadOtpResendAt(Date.now() + 60000);
-      toast.success("OTP sent", "Ask the lead traveller for the 6-digit OTP sent to their mobile. Code valid for 5 minutes.");
-    } catch (error) { toast.error("Could not send OTP", getErrorMessage(error)); }
-    finally { setLeadOtpBusy(false); }
-  }
-  async function verifyLeadOtp() {
-    const guest = bookingForm.guestDetails[0];
-    if (!guest || leadOtpSentTo !== leadPhone || leadOtpBusy) return;
-    const phone = leadPhone;
-    setLeadOtpBusy(true);
-    try {
-      const response = await verifyAdminLeadOtp({ countryCode: guest.countryCode, mobileNumber: guest.mobileNumber, otp: leadOtp });
-      if (currentLeadPhone.current !== phone) return;
-      setLeadVerification({ phone, token: response.data.verificationToken });
-      const traveller = response.data.traveller;
-      if (traveller) setBookingForm(form => ({ ...form, guestDetails: form.guestDetails.map((item, index) => index ? item : {
-        ...item, firstName: traveller.firstName || item.firstName, lastName: traveller.lastName || item.lastName,
-        email: traveller.email || item.email, gender: traveller.gender || item.gender,
-        dateOfBirth: traveller.dateOfBirth ? toDateInputValue(traveller.dateOfBirth) : item.dateOfBirth,
-      }) }));
-      toast.success("Mobile verified", traveller ? "Existing traveller details filled in." : "Enter the new traveller's details to continue.");
-    } catch (error) { toast.error("OTP verification failed", getErrorMessage(error)); }
-    finally { setLeadOtpBusy(false); }
-  }
 
   const [
     tours,
@@ -1592,6 +1551,17 @@ function BookingInnerPageContent() {
     useState<AdminBooking | null>(null);
 
   const providerPayment = Boolean(selectedBooking?.paymentProvider === "razorpay" || selectedBooking?.paymentMode === "bank_transfer" || selectedBooking?.hasBankTransfer || selectedBooking?.paymentMethod === "razorpay");
+  const paymentAwaitingTerms = mode === "add" || !selectedBooking?.bookingReview?.termsAccepted;
+  useEffect(() => {
+    if (!selectedBooking?.id || selectedBooking.bookingReview?.termsAccepted) return;
+    const timer = window.setInterval(() => {
+      void listAdminBookings().then(result => {
+        const latest = result.data.bookings.find(item => item.id === selectedBooking.id);
+        if (latest?.bookingReview?.termsAccepted) setSelectedBooking(current => current?.id === latest.id ? { ...current, bookingReview: latest.bookingReview, updatedAt: latest.updatedAt } : current);
+      }).catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [selectedBooking?.id, selectedBooking?.bookingReview?.termsAccepted, setSelectedBooking]);
 
   const [
     accommodationOptions,
@@ -2155,9 +2125,6 @@ function BookingInnerPageContent() {
     field: K,
     value: BookingFormGuestDetails[K]
   ) {
-    if (indexToUpdate === 0 && (field === "countryCode" || field === "mobileNumber")) {
-      setLeadVerification(null); setLeadOtpSentTo(""); setLeadOtp("");
-    }
     setBookingForm(
       (currentForm) => ({
         ...currentForm,
@@ -2602,7 +2569,7 @@ function BookingInnerPageContent() {
     finally { paymentInProgress.current = false; setIsSaving(false); }
   }
 
-  async function saveBooking(methodOverride?: BookingPaymentMethod, paymentOptionOverride?: BookingPaymentOption) {
+  async function saveBooking(methodOverride?: BookingPaymentMethod, paymentOptionOverride?: BookingPaymentOption, reviewOnly = false) {
     if (paymentInProgress.current) return;
     if (mode === "add" && savedPaymentBooking.current) {
       router.push("/bookings/view?bookingId=" + encodeURIComponent(savedPaymentBooking.current.id));
@@ -2610,6 +2577,7 @@ function BookingInnerPageContent() {
     }
     const form = {
       ...bookingForm,
+      ...(reviewOnly && mode === "add" ? { paymentMethod: "cash" as BookingPaymentMethod, amountPaid: "0" } : {}),
       ...(methodOverride ? { paymentMethod: methodOverride } : {}),
       ...(paymentOptionOverride ? { paymentOption: paymentOptionOverride } : {}),
     };
@@ -2677,7 +2645,6 @@ function BookingInnerPageContent() {
       return;
     }
 
-    if (mode === "add" && !leadVerified) { toast.error("Verify lead traveller", "Verify the lead traveller mobile number with OTP before saving."); return; }
     if (!form.paymentMethod) { toast.error("Payment method required", "Select the actual payment method."); return; }
     paymentInProgress.current = true;
     setIsSaving(true);
@@ -2727,12 +2694,16 @@ function BookingInnerPageContent() {
         ADD
       */
 
-      const response = await createAdminBooking({ ...payload, leadVerificationToken: leadVerification?.token });
+      const response = await createAdminBooking(payload);
       const booking = response.data.booking;
       savedPaymentBooking.current = booking;
       if (bookingFormRef.current) delete bookingFormRef.current.dataset.adminUnsaved;
 
-      if (form.paymentMethod === "razorpay") {
+      if (reviewOnly) {
+        const sent = await generateAdminBookingReviewLink(booking.id, { sendWhatsapp: true });
+        if (sent.data.bookingReview.whatsappStatus === "failed") toast.error("Booking saved; link not sent", sent.data.bookingReview.whatsappError);
+        else toast.success("T&C link submitted to MSG91", "Delivery requires the review template to be approved in the configured language for your WhatsApp sender.");
+      } else if (form.paymentMethod === "razorpay") {
         const paid = await openAdminRazorpayCheckout(booking);
         if (paid) toast.success("Payment verified", "Booking confirmed successfully.");
       } else if (form.paymentMethod === "bank_transfer") {
@@ -2747,7 +2718,7 @@ function BookingInnerPageContent() {
       router.refresh();
     } catch (error) {
       toast.error(
-        savedPaymentBooking.current ? "Booking saved; payment not completed" : mode === "edit" ? "Booking not updated" : "Booking not created",
+        savedPaymentBooking.current ? reviewOnly ? "Booking saved; T&C link not sent" : "Booking saved; payment not completed" : mode === "edit" ? "Booking not updated" : "Booking not created",
         getErrorMessage(error)
       );
       if (savedPaymentBooking.current) {
@@ -3472,15 +3443,6 @@ function BookingInnerPageContent() {
                             }
                           />
                           </div>
-                          {index === 0 && mode === "add" ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Button type="button" variant="outline" className="h-11 shrink-0" disabled={leadOtpBusy || leadVerified || !guest.mobileNumber} onClick={() => void sendLeadOtp()}>{leadVerified ? "Verified" : leadOtpBusy ? "Please wait..." : "Send OTP"}</Button>
-                              {leadOtpSentTo === leadPhone && !leadVerified ? <>
-                                <input aria-label="Lead traveller OTP" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={leadOtp} onChange={event => setLeadOtp(event.target.value.replace(/\D/g, ""))} className="h-11 w-24 rounded-sm border border-border bg-white px-3" placeholder="Enter OTP" />
-                                <Button type="button" className="h-11 shrink-0" disabled={leadOtpBusy || !/^\d{6}$/.test(leadOtp)} onClick={() => void verifyLeadOtp()}>Verify OTP</Button>
-                              </> : null}
-                            </div>
-                          ) : null}
                         </div>
                       </FormField>
 
@@ -3680,6 +3642,18 @@ function BookingInnerPageContent() {
                 )}
               </div>
 
+              {mode === "add" ? (
+                <div className="flex justify-end sm:col-span-2">
+                  <Button type="button" disabled={isSaving} onClick={() => {
+                    if (bookingFormRef.current?.reportValidity()) void saveBooking(undefined, checkoutPaymentOption || undefined, true);
+                  }} className="h-10 rounded-sm">
+                    <Send className="size-4" />{isSaving ? "Sending..." : "Send For T&C"}
+                  </Button>
+                </div>
+              ) : null}
+              {selectedBooking && !selectedBooking.archivedAt && !["cancelled", "expired"].includes(selectedBooking.bookingStatus || "") ? <BookingReviewLink key={`${selectedBooking.id}:${selectedBooking.updatedAt}`} booking={selectedBooking} /> : null}
+              {paymentAwaitingTerms ? <p className="text-sm text-foreground/65 sm:col-span-2">Send the review link first. Payment controls become available after the customer accepts the Terms & Conditions and submits or pays.</p> : null}
+              <fieldset disabled={paymentAwaitingTerms} className="contents">
               <FormSectionTitle>
                 Payment Details
               </FormSectionTitle>
@@ -3710,7 +3684,7 @@ function BookingInnerPageContent() {
                 required
               >
                 <Select
-                  disabled={isReadOnly || providerPayment || isSaving}
+                  disabled={paymentAwaitingTerms || isReadOnly || providerPayment || isSaving}
                   value={
                     bookingForm.paymentMethod
                   }
@@ -4263,6 +4237,7 @@ function BookingInnerPageContent() {
                   </div>
                 </div>
               ) : null}
+              </fieldset>
             </div>
 
             {/* ================================================= */}
@@ -4270,7 +4245,7 @@ function BookingInnerPageContent() {
             {/* ================================================= */}
 
             {!isReadOnly ? (
-              <div className="flex items-center justify-end gap-3 border-t border-border bg-muted/10 px-6 py-5">
+              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border bg-muted/10 px-6 py-5">
                 <Button
                   type="button"
                   variant="outline"
@@ -4290,7 +4265,7 @@ function BookingInnerPageContent() {
                 <Button
                   type="submit"
                   disabled={
-                    isSaving
+                    isSaving || mode === "add"
                   }
                   className="h-10 rounded-sm px-5 font-bold"
                 >

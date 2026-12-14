@@ -32,6 +32,7 @@ function setup(options = {}) {
     toast: { success() {}, error: (...args) => calls.push(["error", ...args]) },
     router: { push: route => routes.push(route), refresh() {} }, getErrorMessage: error => error.message,
     createAdminBooking: async payload => { calls.push(["create", payload]); return { data: { booking }, message: "Saved" }; },
+    generateAdminBookingReviewLink: async (id, options) => { calls.push(["reviewLink", id, options]); return { data: { bookingReview: { whatsappStatus: "sent" } } }; },
     openAdminRazorpayCheckout: async saved => { calls.push(["checkout", saved]); return options.paid ? { ...saved, paymentStatus: "paid" } : null; },
     createAdminBankTransfer: async (id, payload) => { calls.push(["bank", id, payload]); if (options.bankError) throw Error("Gateway temporarily unavailable"); },
     updateAdminBooking: async () => { throw Error("New booking must not use edit API"); },
@@ -39,6 +40,16 @@ function setup(options = {}) {
   vm.createContext(context); vm.runInContext(compiled, context);
   return { calls, routes, form, context, async select(method) { context.handlePaymentMethodChange(method); await new Promise(resolve => setImmediate(resolve)); }, async pay(option) { context.handlePayNow(option); await new Promise(resolve => setImmediate(resolve)); }, async open() { await context.handleOpenCheckout(); } };
 }
+
+test("Save for Customer Review persists one unpaid booking without opening checkout", async () => {
+  const f = setup();
+  f.form.paymentMethod = "razorpay";
+  await f.context.saveBooking(undefined, "advance", true);
+  assert.equal(f.calls.filter(call => call[0] === "create").length, 1);
+  assert.equal(f.calls.filter(call => call[0] === "checkout" || call[0] === "bank").length, 0);
+  assert.equal(f.calls.filter(call => call[0] === "reviewLink").length, 1);
+  assert.match(f.routes[0], /bookings\/view/);
+});
 
 test("Advance selects the amount; the separate checkout button opens Razorpay", async () => {
   const f = setup({ paid: true }); await f.select("razorpay");
@@ -57,11 +68,20 @@ test("choosing bank transfer creates the identifier and opens bank details", asy
   assert.equal(f.calls.filter(call => call[0] === "checkout").length, 0);
   assert.match(f.routes[0], /bookings\/bank-transfer/);
 });
-test("incomplete forms and unverified lead phones cannot start payment or create bookings", async () => {
-  for (const options of [{ valid: false }, { verified: false }]) {
+test("incomplete forms cannot start payment or create bookings", async () => {
+  for (const options of [{ valid: false }]) {
     const f = setup(options); await f.select("razorpay"); await f.pay("advance"); await f.open();
     assert.equal(f.calls.filter(call => call[0] === "create").length, 0);
   }
+});
+
+test("admin can save and send T&C without lead traveller OTP verification", async () => {
+  const f = setup({ verified: false });
+  await f.context.saveBooking(undefined, "advance", true);
+  const created = f.calls.find(call => call[0] === "create");
+  assert.ok(created);
+  assert.equal(created[1].leadVerificationToken, undefined);
+  assert.equal(f.calls.filter(call => call[0] === "reviewLink").length, 1);
 });
 test("closing checkout preserves one unpaid booking and cannot create a duplicate on repeated save", async () => {
   const f = setup(); await f.select("razorpay"); await f.pay("advance"); await f.context.saveBooking("razorpay");

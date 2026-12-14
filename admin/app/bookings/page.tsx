@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { BookingTravelDetailsDialog } from "@/components/booking-travel-details-dialog";
+import { BookingReviewLink } from "@/components/booking-review-link";
 import { AdminDashboardShell } from "@/components/admin-dashboard/admin-dashboard-shell";
 import { AdminMobileFilter } from "@/components/admin-dashboard/admin-mobile-filter";
 import { Button } from "@/components/ui/button";
@@ -2119,6 +2120,7 @@ function BookingTable({
                 >
                   {paymentStatus.label}
                 </span>
+                <BookingReviewLink key={`${booking.id}:${booking.updatedAt}`} booking={booking} compact />
               </td>
 
               <td
