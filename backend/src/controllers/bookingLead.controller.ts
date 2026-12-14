@@ -33,7 +33,7 @@ export async function requestAdminBookingLeadOtp(request: Request, response: Res
   response.json({ success: true, message: "OTP sent to the lead traveller", data: { mobileNumber } });
 }
 export async function verifyAdminBookingLeadOtp(request: Request, response: Response) {
-  const lead = parse(phoneSchema.extend({ otp: z.string().trim().regex(/^\d{6}$/, "Enter a 6-digit OTP") }), request.body);
+  const lead = parse(phoneSchema.extend({ otp: z.string().trim().regex(/^\d{4}$/, "Enter a 4-digit OTP") }), request.body);
   const mobileNumber = leadMobileNumber(lead);
   await verifyOtp(mobileNumber, lead.otp);
   const user = await findTraveller(mobileNumber);

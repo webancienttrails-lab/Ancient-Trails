@@ -1,4 +1,5 @@
 import { bookingTourModel, bookingDepartureModel, type BookingTourScope } from "../services/booking/booking-tour-scope";
+import { assertReviewPaymentVersion, formatBookingReview } from "../services/booking/booking-review-policy";
 import { getBookingTaxSettings, getSavedBookingTaxSettings } from "../services/booking/booking-tax-settings";
 import { normalizeMobileNumber } from "../utils/mobileNumber";
 import { calculateDeposit } from "../services/booking/booking.deposit";
@@ -12,7 +13,6 @@ import { withPaymentOrderLock } from "../services/booking/booking.order-lock";
 import { queueBookingNotifications, stageNotificationEvent } from "../services/notifications/notification-events.service";
 import { queueBookingPaymentLifecycle, runBookingPaymentLifecycleMaintenance, type PaymentLifecycleHooks } from "../services/booking/booking.payment-lifecycle";
 import { verifiedPaymentMethod } from "../services/booking/booking.payment-method";
-import { assertAdminLeadVerification } from "./bookingLead.controller";
 import { resolveBookingEmergencyContact } from "../services/booking/booking.emergency-contact";
 import { isAirfareExcluded, calculateAirfareTotals, creditAirfarePayment } from "../services/booking/booking.airfare";
 import { getBookingInvoiceNumber } from "../services/booking/invoice-number.service";
@@ -727,6 +727,7 @@ export async function updateBookingTravelDetails(request: Request, response: Res
 
 export function formatBooking(booking: BookingDocument, tour?: { inclusions?: string[]; exclusions?: string[] } | null) {
   return {
+    bookingReview: formatBookingReview(booking),
     id: booking._id.toString(),
     invoiceNumber: getBookingInvoiceNumber(booking),
     invoiceIssuedAt: booking.invoiceIssuedAt,
@@ -1363,6 +1364,8 @@ async function createReservedBookingForPayment({
   receipt,
   requestHash,
   idempotencyKey,
+  existingBookingId,
+  reviewBookingVersion,
 }: {
   amount: number;
   amountRupees: number;
@@ -1372,6 +1375,8 @@ async function createReservedBookingForPayment({
   receipt: string;
   requestHash?: string;
   idempotencyKey?: string;
+  existingBookingId?: string;
+  reviewBookingVersion?: string;
 }): Promise<{
   booking: BookingDocument;
   paymentSession: BookingPaymentSessionDocument;
@@ -1383,12 +1388,17 @@ async function createReservedBookingForPayment({
   try {
     await databaseSession.withTransaction(async () => {
       const now = new Date();
-      const existingBooking = await Booking.findOne({
+      const existingBooking = existingBookingId
+        ? await Booking.findById(existingBookingId).session(databaseSession)
+        : await Booking.findOne({
         pendingBookingKey,
         paymentStatus: { $ne: "paid" },
         bookingStatus: "payment_pending",
         recoveryExpiresAt: { $gt: now },
       }).session(databaseSession);
+      if (existingBookingId && (!existingBooking || existingBooking.paymentStatus === "paid")) {
+        throw new HttpError(409, "Booking is unavailable or payment is already recorded");
+      }
       const recoveryToken = existingBooking?.recoveryToken || createRecoveryToken();
       const recoveryExpiresAt =
         existingBooking?.recoveryExpiresAt && existingBooking.recoveryExpiresAt > now
@@ -1429,6 +1439,7 @@ async function createReservedBookingForPayment({
         }
         bookingToHold.set({
           ...bookingDraft,
+          ...(existingBookingId ? { paymentMode: "online" } : {}),
           amountPaid: bookingToHold.amountPaid || 0,
           bookingStatus: "payment_pending",
           paymentCurrency: PAYMENT_CURRENCY,
@@ -1480,6 +1491,7 @@ async function createReservedBookingForPayment({
             receipt,
             status: "pending",
             requestHash,
+            reviewBookingVersion,
             idempotencyKeys: idempotencyKey ? [idempotencyKey] : undefined,
           },
         ],
@@ -2562,7 +2574,7 @@ function isPrivateHostname(hostname: string) {
   return false;
 }
 
-function assertWhatsappLinkCanBeDelivered(link: string) {
+export function assertWhatsappLinkCanBeDelivered(link: string) {
   let parsedUrl: URL;
 
   try {
@@ -2609,6 +2621,8 @@ async function createPaidBookingFromPaymentSession({
           "Payment booking reservation was not found. Please contact support."
         );
       }
+
+      assertReviewPaymentVersion(booking, session.reviewBookingVersion);
 
       if (booking.bookingStatus === "cancelled" || booking.bookingStatus === "expired") {
         throw new HttpError(
@@ -2667,6 +2681,7 @@ async function createPaidBookingFromPaymentSession({
           booking.balanceAmount = Math.max(0, Math.round(totalAmount - amountPaid));
         }
         booking.paymentCapturedAt = new Date();
+        if (session.reviewBookingVersion && booking.bookingReview) booking.bookingReview.checkoutExpiresAt = null;
         booking.heldSeatCount = 0;
         booking.holdExpiresAt = null;
         booking.recoveryEmailStatus = "disabled";
@@ -3928,6 +3943,12 @@ export async function verifyBookingPayment(
     throw new HttpError(404, "Payment session not found");
   }
 
+  if (paymentSession.reviewBookingVersion) {
+    const reviewBooking = await Booking.findById(paymentSession.bookingId);
+    if (!reviewBooking) throw new HttpError(404, "Booking not found");
+    assertReviewPaymentVersion(reviewBooking, paymentSession.reviewBookingVersion);
+  }
+
   if (paymentSession.status === "paid" && paymentSession.bookingId) {
     const booking = await Booking.findById(paymentSession.bookingId);
 
@@ -4306,6 +4327,67 @@ export async function getBookingRecovery(
   }
 }
 
+// Uses the same snapshot, deposit calculation, seat hold, and verified settlement
+// as customer checkout, while keeping the existing admin booking and reference.
+export async function createBookingReviewCheckout(bookingId: string, version: string) {
+  const booking = await Booking.findById(bookingId);
+  if (!booking) throw new HttpError(404, "Booking not found");
+  assertReviewPaymentVersion(booking, version);
+  await assertNoSmartCollectIdentifier(bookingId);
+  if (booking.paymentStatus === "paid" || (booking.amountPaid || 0) > 0) throw new HttpError(409, "Payment is already recorded. Use the existing balance payment flow for any remaining amount.");
+  if (["cancelled", "expired"].includes(booking.bookingStatus || "") || booking.archivedAt) throw new HttpError(410, "This booking is no longer available");
+  const tour = await bookingTourModel(booking.tourScope).findOne({ tourId: booking.tourId });
+  const { keyId } = getRazorpayCredentials();
+  const amountRupees = getPaymentAmountRupees(createBookingDraftFromBooking(booking), booking.paymentOption || "advance");
+  const amount = amountRupees * 100;
+  const razorpay = createRazorpayClient();
+  let paymentSession = await BookingPaymentSession.findOne({
+    bookingId: booking._id, reviewBookingVersion: version, status: "pending", amount,
+  });
+  if (!paymentSession || !hasActiveSeatHold(booking)) {
+    // Before replacing a cancelled/expired attempt, reconcile a late gateway
+    // success so a slow webhook cannot cause the customer to pay twice.
+    if (booking.bookingReview?.paymentOrderId) {
+      const previous = await BookingPaymentSession.findOne({ bookingId: booking._id,
+        razorpayOrderId: booking.bookingReview.paymentOrderId });
+      if (previous) {
+        const payments = await razorpay.orders.fetchPayments(previous.razorpayOrderId)
+          .catch(() => { throw new HttpError(503, "Unable to check the previous payment. Please retry later before making another payment."); });
+        const received = payments.items.find(item => item.status === "captured" || item.status === "authorized");
+        if (received) {
+          if (previous.reviewBookingVersion !== version) throw new HttpError(409, "A previous payment needs reconciliation after booking changes. Please contact Ancient Trails before paying again.");
+          const verified = await captureVerifiedPayment({ amount: previous.amount, currency: previous.currency, paymentId: received.id, razorpay });
+          if (verified.order_id !== previous.razorpayOrderId) throw new HttpError(400, "Payment order mismatch");
+          const settled = await createPaidBookingFromPaymentSession({ paymentId: received.id, paymentMethod: verified.method, session: previous, signature: "" });
+          queueBookingConfirmationNotifications(settled);
+          throw new HttpError(409, "Your previous payment is verified. Refresh this booking to see its status.");
+        }
+      }
+    }
+    if (paymentSession) await releasePaymentSessionReservation(paymentSession, "Review checkout expired");
+    const receipt = createReceipt();
+    const order = await razorpay.orders.create({ amount, currency: PAYMENT_CURRENCY, receipt,
+      notes: { bookingId, paymentPurpose: "booking_review", tourId: booking.tourId } });
+    const pendingBookingKey = booking.pendingBookingKey || `review:${bookingId}`;
+    // Preserve all reviewed details; no repricing takes place here.
+    const result = await createReservedBookingForPayment({
+      amount, amountRupees, bookingDraft: createBookingDraftFromBooking(booking), orderId: order.id,
+      pendingBookingKey, receipt, existingBookingId: bookingId, reviewBookingVersion: version,
+    });
+    paymentSession = result.paymentSession;
+  }
+  await Booking.updateOne({ _id: booking._id }, { $set: {
+    "bookingReview.paymentOrderId": paymentSession.razorpayOrderId,
+    "bookingReview.checkoutExpiresAt": createHoldExpiry(),
+  } });
+  return {
+    checkout: { key: keyId, orderId: paymentSession.razorpayOrderId, amount, amountRupees,
+      currency: PAYMENT_CURRENCY, name: "Ancient Trails", description: `${tour?.tourName || booking.tourId} booking payment`,
+      prefill: getBalancePaymentCheckoutPrefill(booking) },
+    paymentSession: formatPaymentSession(paymentSession),
+  };
+}
+
 export async function createBookingRecoveryPaymentOrder(
   request: Request,
   response: Response
@@ -4319,6 +4401,10 @@ export async function createBookingRecoveryPaymentOrder(
 
     if (!freshBooking) {
       throw new HttpError(404, "Booking recovery link is invalid");
+    }
+
+    if (freshBooking.bookingReview?.enabled && !formatBookingReview(freshBooking)?.termsAccepted) {
+      throw new HttpError(409, "Customer terms acceptance is required before opening payment");
     }
 
     if (freshBooking.paymentStatus === "paid") {
@@ -5402,6 +5488,11 @@ export async function verifyRazorpayWebhook(
   }
 
   if (eventPayload.event === "payment.captured" || payment.status === "captured") {
+    if (paymentSession.reviewBookingVersion) {
+      const verified = await captureVerifiedPayment({ amount: paymentSession.amount, currency: paymentSession.currency,
+        paymentId: payment.id, razorpay: createRazorpayClient() });
+      if (verified.order_id !== paymentSession.razorpayOrderId) throw new HttpError(400, "Payment does not belong to this booking review order");
+    }
     const booking = await createPaidBookingFromPaymentSession({
       paymentId: payment.id,
       paymentMethod: payment.method,
@@ -5871,8 +5962,8 @@ export async function createBooking(
   response: Response
 ): Promise<void> {
   const payload = parseRequestBody(adminBookingPayloadSchema, request.body);
+  if ((payload.amountPaid || 0) > 0) throw new HttpError(409, "Send the review link and obtain customer terms acceptance before recording payment");
 
-  assertAdminLeadVerification(request, payload.guestDetails[0], payload.leadVerificationToken);
   delete payload.leadVerificationToken;
   const paymentMode = payload.paymentMode || (payload.paymentMethod === "bank_transfer" ? "bank_transfer" : payload.paymentMethod === "razorpay" ? "online" : "offline");
   if (paymentMode === "offline" && !["cash", "cheque", "neft", "imps", "rtgs"].includes(payload.paymentMethod || "")) {
@@ -5937,6 +6028,7 @@ export async function createBooking(
 
     booking = await Booking.create({
       ...await createBookingDraft(payload, snapshotPayload),
+      bookingReview: { enabled: true, termsAccepted: false, whatsappStatus: "not_sent" },
       balanceAmount: Math.max(0, (snapshotPayload?.pricingSnapshot.grandTotal || 0) + (payload.airfareIncludedInTotal ? 0 : payload.airFlightCharges) - amountPaid),
       paymentMode,
       confirmationToken: amountPaid > 0 ? createConfirmationToken() : undefined,

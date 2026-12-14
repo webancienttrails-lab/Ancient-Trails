@@ -19,11 +19,11 @@ test("admin verification sends OTP and returns only the matching traveller profi
   const user = new User({ firstName: "Known", lastName: "Traveller", email: "known@example.com", mobileNumber: "919000000000", roles: ["traveller"], status: "active", gender: "Female", dateOfBirth: "1990-01-01" });
   t.mock.method(User, "findOne", async filter => { assert.equal(filter.mobileNumber, user.mobileNumber); return user; });
   const send = t.mock.method(otp, "sendOtp", async number => { assert.equal(number, user.mobileNumber); });
-  t.mock.method(otp, "verifyOtp", async (number, code) => { assert.equal(number, user.mobileNumber); assert.equal(code, "123456"); });
+  t.mock.method(otp, "verifyOtp", async (number, code) => { assert.equal(number, user.mobileNumber); assert.equal(code, "1234"); });
   const lead = { countryCode: "+91", mobileNumber: "9000000000" };
   const sent = response(); await requestAdminBookingLeadOtp({ headers, body: lead }, sent);
   assert.equal(send.mock.callCount(), 1); assert.equal(sent.body.data.traveller, undefined);
-  const verified = response(); await verifyAdminBookingLeadOtp({ headers, body: { ...lead, otp: "123456" } }, verified);
+  const verified = response(); await verifyAdminBookingLeadOtp({ headers, body: { ...lead, otp: "1234" } }, verified);
   assert.equal(verified.body.data.traveller.email, user.email);
   assert.equal(verified.body.data.traveller.passwordHash, undefined);
   assertAdminLeadVerification({ headers }, lead, verified.body.data.verificationToken);
@@ -42,7 +42,7 @@ test("invalid OTP never returns autofill information", async t => {
   const { headers } = setup(t);
   t.mock.method(otp, "verifyOtp", async () => { throw Error("Invalid OTP"); });
   const lookup = t.mock.method(User, "findOne", async () => null);
-  await assert.rejects(verifyAdminBookingLeadOtp({ headers, body: { countryCode: "+91", mobileNumber: "9000000000", otp: "123456" } }, response()), /Invalid OTP/);
+  await assert.rejects(verifyAdminBookingLeadOtp({ headers, body: { countryCode: "+91", mobileNumber: "9000000000", otp: "1234" } }, response()), /Invalid OTP/);
   assert.equal(lookup.mock.callCount(), 0);
 });
 

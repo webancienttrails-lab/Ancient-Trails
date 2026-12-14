@@ -142,6 +142,7 @@ app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 app.use(cookieParser());
 
 if (process.env.NODE_ENV !== "test") {
+  morgan.token("url", request => ((request as Request).originalUrl || request.url || "").replace(/(\/bookings\/review\/)[a-f0-9]{64}/gi, "$1[redacted]"));
   app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 }
 

@@ -2,6 +2,10 @@ import { getCancellationRequestPreview, requestBookingCancellation } from "../co
 import { startCancellationRefund, cancelAdminBookingGuests, updateGuestCancellationRefund } from "../controllers/bookingCancellationRequest.controller";
 import { requestAdminBookingLeadOtp, verifyAdminBookingLeadOtp } from "../controllers/bookingLead.controller";
 import { Router } from "express";
+import { Booking } from "../models/booking.model";
+import { formatBookingReview } from "../services/booking/booking-review-policy";
+import { HttpError } from "../utils/httpError";
+import { bookingReviewRateLimit, cancelReviewPayment, createReviewPaymentOrder, generateBookingReviewLink, getBookingReview, revokeBookingReviewLink, submitBookingReview, verifyReviewPayment } from "../controllers/bookingReview.controller";
 import { getAdminBookingVoucher, getTravellerBookingVoucher, updateAdminBookingVoucher } from "../controllers/bookingVoucher.controller";
 import { listBookingReceipts, listTravellerPaymentReceipts, shareBookingReceipt, downloadSharedBookingReceipt, receiptPdfUpload } from "../controllers/bookingReceipts.controller";
 import { updateBookingInvoice, previewBookingInvoice } from "../controllers/bookingInvoice.controller";
@@ -52,6 +56,12 @@ import {
 import { requireAdmin } from "../middleware/adminAuth";
 
 export const publicBookingRoutes = Router();
+publicBookingRoutes.use("/review", bookingReviewRateLimit);
+publicBookingRoutes.get("/review/:token", getBookingReview);
+publicBookingRoutes.post("/review/:token/submit", submitBookingReview);
+publicBookingRoutes.post("/review/:token/payment/order", createReviewPaymentOrder);
+publicBookingRoutes.post("/review/:token/payment/verify", verifyReviewPayment);
+publicBookingRoutes.post("/review/:token/payment/cancel", cancelReviewPayment);
 publicBookingRoutes.get("/payment-receipts/:token.pdf", downloadSharedBookingReceipt);
 publicBookingRoutes.post("/kyc/upload", authorizePrebookingKycUpload, bookingKycUpload.single("document"), uploadPrebookingKycDocument);
 
@@ -86,6 +96,21 @@ publicBookingRoutes.post("/:id/recovery/payment/order", createBookingRecoveryPay
 const router = Router();
 
 router.use(requireAdmin);
+router.use(async (request, _response, next) => {
+  const parts = request.path.split("/").filter(Boolean);
+  const paymentAction = request.method === "POST" && ["payment-links", "bank-transfer", "final-payment-whatsapp"].includes(parts[1] || "");
+  const recordingPayment = request.method === "PATCH" && parts.length === 1 && request.body?.amountPaid !== undefined;
+  if (paymentAction || recordingPayment) {
+    const booking = await Booking.findById(parts[0]);
+    if (!booking) throw new HttpError(404, "Booking not found");
+    if ((paymentAction || Number(request.body.amountPaid) > (booking.amountPaid || 0)) && !formatBookingReview(booking)?.termsAccepted) {
+      throw new HttpError(409, "Customer acceptance of the current booking Terms & Conditions is required before collecting payment");
+    }
+  }
+  next();
+});
+router.post("/:id/review-link", generateBookingReviewLink);
+router.delete("/:id/review-link", revokeBookingReviewLink);
 router.get("/:id/voucher", getAdminBookingVoucher);
 router.patch("/:id/voucher", updateAdminBookingVoucher);
 router.get("/:id/receipts", listBookingReceipts);

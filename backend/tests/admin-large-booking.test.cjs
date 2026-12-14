@@ -4,6 +4,7 @@ const { generateOccupancyOptions } = require("../dist/services/accommodation/acc
 const { validateDepartureForBooking } = require("../dist/services/departure/departure.validation");
 const { Booking } = require("../dist/models/booking.model");
 const lead = require("../dist/controllers/bookingLead.controller");
+const { Tour } = require("../dist/models/tour.model");
 const controller = require("../dist/controllers/booking.controller");
 
 const departure = {
@@ -34,12 +35,13 @@ test("large admin groups still respect availability and departure status", () =>
   assert.equal(validateDepartureForBooking({ ...departure, status: "closed" }, 26, now, "5N/6D", true).isValid, false);
 });
 
-test("admin booking accepts large groups and still requires lead verification", async (t) => {
+test("admin booking accepts large groups without requiring customer OTP verification", async (t) => {
   const guest = { title: "Mr", firstName: "Guest", lastName: "Traveller", countryCode: "+91", mobileNumber: "9876543210", email: "guest@example.com", dateOfBirth: "1990-01-01", gender: "Male", address: "Pune" };
-  const sentinel = Error("Lead verification reached");
-  t.mock.method(lead, "assertAdminLeadVerification", () => { throw sentinel; });
+  const sentinel = Error("Tour validation reached without customer OTP");
+  t.mock.method(lead, "assertAdminLeadVerification", () => { throw Error("Admin booking must not require customer OTP"); });
+  t.mock.method(Tour, "exists", async () => { throw sentinel; });
   const body = {
-    tourId: "TOUR001", totalGuest: 1001, adultCount: 1001, childCount: 0,
+    tourId: "TOUR001", paymentMethod: "cash", totalGuest: 1001, adultCount: 1001, childCount: 0,
     guestDetails: Array.from({ length: 1001 }, () => ({ ...guest })), childDetails: [],
     travellers: Array.from({ length: 1001 }, (_, index) => ({ id: `adult-${index + 1}`, type: "adult" })),
     accommodationDetails: { singleOccupancyOneRoom: 0, singleOccupancyTwoRooms: 0, doubleOccupancy: 0, twinOccupancy: 501, tripleOccupancy: 0 },

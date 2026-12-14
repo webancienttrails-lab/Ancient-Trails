@@ -587,13 +587,13 @@ export async function sendOfflineBookingAdminWhatsapp(values: {
   }
   return { requestId: getRequestId(response.data) };
 }
-async function sendPaymentLifecycleTemplate(templateName: string, recipientNumber: string, values: string[], crqId: string) {
+async function sendPaymentLifecycleTemplate(templateName: string, recipientNumber: string, values: string[], crqId: string, language = defaultTemplateLanguage) {
   const namespace = getTemplateNamespace();
   const response = await axios.post<Msg91WhatsappResponse>(
     whatsappBaseUrl + "/whatsapp-outbound-message/bulk/",
     { integrated_number: bookingConfirmationIntegratedNumber, content_type: "template", payload: {
       messaging_product: "whatsapp", type: "template", template: {
-        name: templateName, language: { code: defaultTemplateLanguage, policy: "deterministic" },
+        name: templateName, language: { code: language, policy: "deterministic" },
         ...(namespace ? { namespace } : {}), to_and_components: [{ to: [recipientNumber], CRQID: crqId,
           components: Object.fromEntries(values.map((value, index) => ["body_" + (index + 1), { type: "text", value }])) }],
       },
@@ -626,4 +626,13 @@ export function sendFeedbackRequestWhatsapp(payload: {
 }) {
   return sendPaymentLifecycleTemplate("ancient_trails_feedback_request", payload.recipientNumber,
     [payload.travellerName], payload.crqId);
+}
+
+export function sendBookingReviewWhatsapp(payload: {
+  recipientNumber: string; customerName: string; tourName: string; bookingId: string;
+  departureDate: string; depositAmount: string; reviewUrl: string; crqId: string;
+}) {
+  return sendPaymentLifecycleTemplate("booking_review_v2", payload.recipientNumber,
+    [payload.customerName, payload.bookingId, payload.tourName, payload.departureDate,
+      payload.depositAmount, payload.reviewUrl], payload.crqId, "en");
 }

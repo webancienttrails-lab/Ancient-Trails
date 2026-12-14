@@ -6,7 +6,7 @@ const email = require('../dist/utils/email');
 const auth = require('../dist/controllers/auth.controller');
 const jwt = require('../dist/utils/jwt');
 const PHONE = '0000000000', MOBILE = '910000000000';
-const CODE = '123456';
+const CODE = '1234';
 const response = () => ({ body: null, statusCode: 200, status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; } });
 
 function setup(t, existing) {

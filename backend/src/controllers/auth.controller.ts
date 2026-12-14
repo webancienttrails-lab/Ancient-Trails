@@ -53,7 +53,7 @@ const verifyTravellerOtpSchema = z.object({
   otp: z
     .string()
     .trim()
-    .regex(/^\d{6}$/, "OTP must be 6 digits"),
+    .regex(/^\d{4}$/, "OTP must be 4 digits"),
 });
 
 const completeTravellerProfileSchema = z.object({
@@ -76,7 +76,7 @@ const completeGoogleTravellerProfileSchema = z.object({
   mobileNumberOtp: z
     .string()
     .trim()
-    .regex(/^\d{6}$/, "OTP must be 6 digits")
+    .regex(/^\d{4}$/, "OTP must be 4 digits")
     .optional(),
 });
 
@@ -94,7 +94,7 @@ const updateTravellerProfileSchema = z.object({
   mobileNumberOtp: z
     .string()
     .trim()
-    .regex(/^\d{6}$/, "OTP must be 6 digits")
+    .regex(/^\d{4}$/, "OTP must be 4 digits")
     .optional(),
   nationality: z
     .string()

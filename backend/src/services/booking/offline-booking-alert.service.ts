@@ -12,6 +12,7 @@ export async function notifyOfflineBookingAdmins(bookingId: string) {
     const errorField = `offlineAdmin${channel}Error`;
     const booking = await Booking.findOneAndUpdate({
       _id: bookingId, paymentMode: "offline", paymentStatus: "pending", bookingStatus: "payment_pending",
+      "bookingReview.enabled": { $ne: true },
       [status]: { $ne: "sent" },
       $or: [{ [status]: { $ne: "sending" } }, { [attempted]: { $lt: new Date(Date.now() - 5 * 60 * 1000) } }],
     }, { $set: { [status]: "sending", [attempted]: new Date() } }, { returnDocument: "after" });
@@ -57,6 +58,7 @@ export async function notifyOfflineBookingAdmins(bookingId: string) {
 export async function retryOfflineBookingAlerts() {
   const bookings = await Booking.find({
     paymentMode: "offline", paymentStatus: "pending", bookingStatus: "payment_pending",
+    "bookingReview.enabled": { $ne: true },
     $or: [{ offlineAdminEmailStatus: { $ne: "sent" } }, { offlineAdminWhatsappStatus: { $ne: "sent" } }],
   }).select("_id").limit(25);
   await Promise.allSettled(bookings.map(booking => notifyOfflineBookingAdmins(booking._id.toString())));

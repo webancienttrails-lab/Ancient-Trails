@@ -28,17 +28,30 @@ function setup(t) {
   });
   return { ...store, calls, advance(ms) { now += ms; }, wrong() { valid = false; }, correct() { valid = true; },
     offline(value = true) { unavailable = value; }, delay(value) { delay = value; },
-    send: (phone = PHONE, ip = '192.0.2.1') => sendOtp(phone, ip), verify: (code = '123456') => verifyOtp(PHONE, code) };
+    send: (phone = PHONE, ip = '192.0.2.1') => sendOtp(phone, ip), verify: (code = '1234') => verifyOtp(PHONE, code) };
 }
 
-test('provider receives exactly six digits and five-minute validity; codes are never stored', async t => {
+test('provider receives exactly four digits and five-minute validity; codes are never stored', async t => {
   const f = setup(t); await f.send();
-  assert.equal(f.calls.sends[0].params.otp_length, 6);
+  assert.equal(f.calls.sends[0].params.otp_length, 4);
   assert.equal(f.calls.sends[0].params.otp_expiry, 5);
-  assert.ok(!JSON.stringify([...f.challenges.values()]).includes('123456'));
-  await assert.rejects(f.verify('1234'), e => e.statusCode === 400);
+  assert.ok(!JSON.stringify([...f.challenges.values()]).includes('1234'));
+  await assert.rejects(f.verify('123456'), e => e.statusCode === 400);
   assert.equal(f.calls.verifies.length, 0);
 });
+
+for (const environment of ['development', 'production']) {
+  test(`${environment}: initial send and resend request four digits; leading zero verifies intact`, async t => {
+    const f = setup(t), previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = environment;
+    t.after(() => { if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous; });
+    await f.send(); f.advance(MINUTE + 1); await f.send();
+    assert.deepEqual(f.calls.sends.map(call => call.params.otp_length), [4, 4]);
+    assert.deepEqual(f.calls.sends.map(call => call.params.otp_expiry), [5, 5]);
+    await f.verify('0123');
+    assert.equal(f.calls.verifies[0].params.otp, '0123');
+  });
+}
 test('code expires at five minutes even if the provider would still accept it at thirteen minutes', async t => {
   const f = setup(t); await f.send(); f.advance(5 * MINUTE);
   await assert.rejects(f.verify(), e => e.statusCode === 401 && /expired/.test(e.message));

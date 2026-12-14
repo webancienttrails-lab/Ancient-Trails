@@ -11,6 +11,28 @@ import { Tour } from "./tour.model";
 import { CustomiseTour } from "./customiseTour.model";
 import { allocateBookingReference } from "../services/booking/booking-reference.service";
 import { allocateInvoiceNumber, getBookingInvoiceNumber } from "../services/booking/invoice-number.service";
+import { assertReviewCheckoutEditable, bookingReviewVersion, reviewContentChanged } from "../services/booking/booking-review-policy";
+
+export interface BookingReviewRecord {
+  enabled: boolean;
+  tokenHash?: string;
+  expiresAt?: Date | null;
+  revokedAt?: Date | null;
+  generatedAt?: Date | null;
+  termsAccepted: boolean;
+  acceptedAt?: Date | null;
+  termsVersion?: string;
+  acceptedBookingVersion?: string;
+  confirmedAt?: Date | null;
+  whatsappStatus: "not_sent" | "sending" | "sent" | "failed";
+  whatsappSentAt?: Date | null;
+  whatsappAttemptedAt?: Date | null;
+  whatsappRequestId?: string;
+  whatsappError?: string;
+  paymentOrderId?: string;
+  checkoutExpiresAt?: Date | null;
+  acceptanceHistory?: Array<{ acceptedAt: Date; termsVersion: string; bookingVersion: string }>;
+}
 
 export interface IBookingGuestDetails {
   title: string;
@@ -107,6 +129,7 @@ export interface BookingGuestCancellation {
 }
 
 export interface IBooking {
+  bookingReview?: BookingReviewRecord;
   cancelledTravellerIds?: string[];
   cancellationHistory?: BookingGuestCancellation[];
   invoiceDiscount?: { type: "fixed" | "percentage"; value: number; amount: number; originalSubtotal: number };
@@ -517,6 +540,20 @@ const accommodationDetailsSchema = new Schema<IBookingAccommodationDetails>(
 
 const bookingSchema = new Schema<IBooking>(
   {
+    bookingReview: {
+      type: new Schema<BookingReviewRecord>({
+        enabled: { type: Boolean, default: true },
+        tokenHash: { type: String, select: false },
+        expiresAt: Date, revokedAt: Date, generatedAt: Date,
+        termsAccepted: { type: Boolean, default: false },
+        acceptedAt: Date, termsVersion: String, acceptedBookingVersion: String, confirmedAt: Date,
+        whatsappStatus: { type: String, enum: ["not_sent", "sending", "sent", "failed"], default: "not_sent" },
+        whatsappSentAt: Date, whatsappAttemptedAt: Date, whatsappRequestId: String, whatsappError: String,
+        paymentOrderId: String, checkoutExpiresAt: Date,
+        acceptanceHistory: { type: [{ _id: false, acceptedAt: Date, termsVersion: String, bookingVersion: String }], default: [] },
+      }, { _id: false }),
+      default: undefined,
+    },
     cancellation: {
       type: new Schema({
         reason: { type: String, trim: true, required: true, maxlength: 1000 },
@@ -954,6 +991,38 @@ bookingSchema.pre("validate", function normalizePendingBookingKey() {
 });
 
 bookingSchema.index({ tourId: 1 });
+bookingSchema.index({ "bookingReview.tokenHash": 1 }, { unique: true, sparse: true });
+
+bookingSchema.pre("save", function invalidateChangedReview() {
+  if (!this.bookingReview?.enabled || this.isNew || !reviewContentChanged(this.modifiedPaths())) return;
+  if (this.bookingReview.acceptedBookingVersion === bookingReviewVersion(this)) return;
+  assertReviewCheckoutEditable(this.bookingReview);
+  this.bookingReview.termsAccepted = false;
+  this.bookingReview.confirmedAt = null;
+});
+
+// Covers admin form, invoice, pricing, and travel-detail query updates as well as saves.
+bookingSchema.pre(["findOneAndUpdate", "updateOne"], async function invalidateQueryReview() {
+  const update = this.getUpdate() as Record<string, Record<string, unknown>> | null;
+  if (!update || Array.isArray(update)) return;
+  const values = update.$set || update;
+  const keys = Object.entries(update).flatMap(([key, value]) => key.startsWith("$") ? Object.keys(value || {}) : [key]);
+  if (!reviewContentChanged(keys)) return;
+  const query = this.model.findOne(this.getFilter());
+  if (this.getOptions().session) query.session(this.getOptions().session!);
+  const current = await query;
+  if (!current?.bookingReview?.enabled) return;
+  const previousVersion = bookingReviewVersion(current);
+  for (const [key, value] of Object.entries(values)) if (!key.startsWith("$")) current.set(key, value);
+  for (const key of Object.keys(update.$unset || {})) current.set(key, undefined);
+  if (previousVersion === bookingReviewVersion(current) && !keys.some(key => !Object.hasOwn(values, key) && !Object.hasOwn(update.$unset || {}, key))) return;
+  assertReviewCheckoutEditable(current.bookingReview);
+  // Also fail an edit racing a newly opened customer checkout.
+  this.where({ "bookingReview.checkoutExpiresAt": { $not: { $gt: new Date() } } });
+  const invalidation = { "bookingReview.termsAccepted": false, "bookingReview.confirmedAt": null };
+  if (Object.keys(update).some(key => key.startsWith("$"))) update.$set = { ...update.$set, ...invalidation };
+  else this.setUpdate({ $set: { ...update, ...invalidation } });
+});
 bookingSchema.pre("save", async function assignInvoiceNumber() {
   // Unmarked legacy bookings retain their historical invoice numbers.
   if (!this.invoiceSequenceEligible || this.invoiceNumber || ["draft", "expired", "cancelled"].includes(this.bookingStatus || "") || !(this.grandTotal || this.invoiceDiscount?.originalSubtotal)) return;

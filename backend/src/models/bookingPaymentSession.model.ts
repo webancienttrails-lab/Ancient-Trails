@@ -18,6 +18,7 @@ export type BookingPaymentSessionStatus =
 export type BookingDraft = Omit<IBooking, "createdAt" | "updatedAt">;
 
 export interface IBookingPaymentSession {
+  reviewBookingVersion?: string;
   requestHash?: string;
   idempotencyKeys?: string[];
   razorpayOrderId: string;
@@ -47,6 +48,7 @@ const trimmedString = {
 
 const bookingPaymentSessionSchema = new Schema<IBookingPaymentSession>(
   {
+    reviewBookingVersion: { type: String },
     requestHash: { type: String },
     idempotencyKeys: { type: [String], default: undefined },
     razorpayOrderId: {

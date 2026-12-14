@@ -55,7 +55,7 @@ export async function guardedOtpSend<T>(mobile: string, ip: string, deliver: () 
 }
 
 export async function guardedOtpVerification<T>(mobile: string, otp: string, verify: () => Promise<T>): Promise<T> {
-  if (!/^\d{6}$/.test(otp)) throw new HttpError(400, "OTP must be 6 digits");
+  if (!/^\d{4}$/.test(otp)) throw new HttpError(400, "OTP must be 4 digits");
   const now = Date.now(), _id = fingerprint(mobile), verificationId = crypto.randomUUID();
   const current = await OtpChallenge.findById(_id);
   if (current && current.verifyingUntil.getTime() > now) throw new HttpError(429, "OTP verification is already in progress. Please wait.");

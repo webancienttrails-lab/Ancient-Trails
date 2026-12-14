@@ -87,7 +87,7 @@ async function sendProviderOtp(mobileNumber: string): Promise<Msg91Response> {
           template_id: config.templateId,
           mobile: mobileNumber,
           authkey: config.authKey,
-          otp_length: 6,
+          otp_length: 4,
           otp_expiry: 5,
         },
         headers: {
