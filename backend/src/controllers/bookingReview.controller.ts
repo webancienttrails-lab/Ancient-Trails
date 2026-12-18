@@ -6,11 +6,11 @@ import { BookingPaymentSession } from "../models/bookingPaymentSession.model";
 import { HttpError } from "../utils/httpError";
 import { bookingTourModel } from "../services/booking/booking-tour-scope";
 import { sendBookingReviewWhatsapp } from "../services/msg91-whatsapp.service";
-import { assertReviewCheckoutEditable, bookingReviewUrl, bookingReviewVersion, createReviewToken, formatBookingReview, getReviewTermsVersion, hashReviewToken } from "../services/booking/booking-review-policy";
+import { assertReviewCheckoutEditable, bookingReviewUrl, bookingReviewVersion, createReviewToken, decryptReviewToken, encryptReviewToken, formatBookingReview, getReviewTermsVersion, hashReviewToken } from "../services/booking/booking-review-policy";
 import { assertNoSmartCollectIdentifier, assertWhatsappLinkCanBeDelivered, cancelBookingPaymentOrder, createBookingReviewCheckout, formatBooking, verifyBookingPayment, withBookingCollectionLockById } from "./booking.controller";
 
 const acceptanceSchema = z.object({ termsAccepted: z.literal(true), bookingVersion: z.string().regex(/^[a-f0-9]{64}$/), termsVersion: z.string().min(1).max(100) });
-const linkSchema = z.object({ sendWhatsapp: z.boolean().optional(), token: z.string().regex(/^[a-f0-9]{64}$/).optional() });
+const linkSchema = z.object({ sendWhatsapp: z.boolean().optional(), reuseExisting: z.boolean().optional(), token: z.string().regex(/^[a-f0-9]{64}$/).optional() });
 
 function privateHeaders(response: Response) {
   response.set({ "Cache-Control": "private, no-store, max-age=0", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow, noarchive" });
@@ -60,7 +60,7 @@ export async function generateBookingReviewLink(request: Request, response: Resp
   const parsed = linkSchema.safeParse(request.body || {});
   if (!parsed.success) throw new HttpError(400, "Invalid review link request");
   await withBookingCollectionLockById(String(request.params.id), async () => {
-    let booking = await Booking.findById(request.params.id).select("+bookingReview.tokenHash");
+    let booking = await Booking.findById(request.params.id).select("+bookingReview.tokenHash +bookingReview.encryptedToken");
     assertAvailable(booking);
     const { sendWhatsapp = false } = parsed.data;
     if (sendWhatsapp) {
@@ -70,16 +70,25 @@ export async function generateBookingReviewLink(request: Request, response: Resp
       }
     }
     let token = parsed.data.token;
+    if (parsed.data.reuseExisting && !sendWhatsapp && formatBookingReview(booking)?.linkStatus !== "active") {
+      throw new HttpError(410, "This review link is no longer active. Generate a new link before copying it.");
+    }
+    if (!token && parsed.data.reuseExisting && formatBookingReview(booking)?.linkStatus === "active") {
+      if (booking.bookingReview?.encryptedToken) token = decryptReviewToken(booking.bookingReview.encryptedToken);
+      else if (!sendWhatsapp) throw new HttpError(409, "This older link cannot be recovered. Resend the link once, then copy the new link.");
+    }
     if (token) {
       if (booking.bookingReview?.tokenHash !== hashReviewToken(token) || booking.bookingReview.revokedAt ||
           !booking.bookingReview.expiresAt || booking.bookingReview.expiresAt <= new Date()) throw new HttpError(410, "Generate a new review link before sending");
     } else {
       const generated = createReviewToken();
+      const encryptedToken = encryptReviewToken(generated.token);
       token = generated.token;
       // Validate configuration before changing any stored link.
       bookingReviewUrl(token);
       booking = (await Booking.findByIdAndUpdate(booking._id, { $set: {
         "bookingReview.enabled": true, "bookingReview.tokenHash": generated.tokenHash,
+        "bookingReview.encryptedToken": encryptedToken,
         "bookingReview.expiresAt": generated.expiresAt, "bookingReview.generatedAt": new Date(), "bookingReview.revokedAt": null,
         "bookingReview.whatsappStatus": "not_sent", "bookingReview.whatsappError": "",
       } }, { returnDocument: "after", runValidators: true }))!;
@@ -115,7 +124,7 @@ export async function generateBookingReviewLink(request: Request, response: Resp
 
 export async function revokeBookingReviewLink(request: Request, response: Response) {
   await withBookingCollectionLockById(String(request.params.id), async () => {
-    const booking = await Booking.findByIdAndUpdate(request.params.id, { $set: { "bookingReview.revokedAt": new Date() }, $unset: { "bookingReview.tokenHash": "" } }, { returnDocument: "after" });
+    const booking = await Booking.findByIdAndUpdate(request.params.id, { $set: { "bookingReview.revokedAt": new Date() }, $unset: { "bookingReview.tokenHash": "", "bookingReview.encryptedToken": "" } }, { returnDocument: "after" });
     if (!booking) throw new HttpError(404, "Booking not found");
     response.json({ success: true, data: { bookingReview: formatBookingReview(booking) } });
   });

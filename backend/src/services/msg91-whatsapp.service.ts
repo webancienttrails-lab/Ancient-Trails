@@ -611,6 +611,20 @@ export function sendRemainingPaymentReminderWhatsapp(payload: {
     [payload.travellerName, payload.dueDate, payload.tourName, payload.bookingReference,
       payload.totalAmount, payload.amountPaid, payload.remainingAmount, payload.paymentUrl], payload.crqId);
 }
+
+export function sendBookingPaymentDetailsWhatsapp(payload: {
+  recipientNumber: string;
+  customerName: string;
+  bookingId: string;
+  payableAmount: string;
+  consent: boolean;
+  crqId: string;
+}) {
+  if (payload.consent !== true) throw new HttpError(403, "Customer consent is required for WhatsApp payment notifications");
+  if (!/^[1-9]\d{7,14}$/.test(payload.recipientNumber)) throw new HttpError(400, "A valid customer WhatsApp number with country code is required");
+  return sendPaymentLifecycleTemplate("ancient_trails_payment_details", payload.recipientNumber,
+    [payload.customerName, payload.bookingId, payload.payableAmount], payload.crqId);
+}
 export function sendTourFullPaymentConfirmationWhatsapp(payload: {
   recipientNumber: string; travellerName: string; tourName: string; bookingReference: string;
   amountPaid: string; paymentDate: string; crqId: string;

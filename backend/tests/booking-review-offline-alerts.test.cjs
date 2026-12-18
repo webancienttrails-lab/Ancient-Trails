@@ -7,7 +7,7 @@ test('T&C-only bookings cannot be claimed for either offline alert channel', asy
   const claims = [];
   t.mock.method(Booking, 'findOneAndUpdate', async filter => {
     claims.push(filter);
-    assert.deepEqual(filter['bookingReview.enabled'], { $ne: true });
+    assert.deepEqual(filter.$and, [{ $or: [{ 'bookingReview.enabled': { $ne: true } }, { offlineSubmissionToken: { $type: 'string', $ne: '' } }] }]);
     return null; // A review-enabled booking does not match the MongoDB filter.
   });
   await alerts.notifyOfflineBookingAdmins('review-only-booking');
@@ -21,7 +21,7 @@ test('offline retry scanning excludes review-enabled bookings at the database bo
     return { select() { return this; }, limit: async () => [] };
   });
   await alerts.retryOfflineBookingAlerts();
-  assert.deepEqual(filter['bookingReview.enabled'], { $ne: true });
+  assert.deepEqual(filter.$and, [{ $or: [{ 'bookingReview.enabled': { $ne: true } }, { offlineSubmissionToken: { $type: 'string', $ne: '' } }] }]);
   assert.equal(filter.paymentMode, 'offline');
   assert.equal(filter.paymentStatus, 'pending');
 });

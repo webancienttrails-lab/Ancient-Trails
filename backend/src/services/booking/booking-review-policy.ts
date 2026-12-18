@@ -11,12 +11,46 @@ export function formatBookingReview(booking: BookingDocument) {
     bookingVersion: version, termsVersion: getReviewTermsVersion(), termsAccepted: accepted,
     acceptedAt: review.acceptedAt || null, acceptedTermsVersion: review.termsVersion || "",
     acceptedBookingVersion: review.acceptedBookingVersion || "", confirmedAt: accepted ? review.confirmedAt || null : null,
-    linkStatus: review.revokedAt ? "revoked" : !review.expiresAt || review.expiresAt <= new Date() ? "expired" : "active",
+    linkStatus: review.revokedAt ? "revoked" : !review.generatedAt && !review.expiresAt ? "not_generated" : !review.expiresAt || review.expiresAt <= new Date() ? "expired" : "active",
     expiresAt: review.expiresAt || null, generatedAt: review.generatedAt || null,
     whatsappStatus: review.whatsappStatus, whatsappSentAt: review.whatsappSentAt || null,
     whatsappError: review.whatsappError || "", paymentStatus: booking.paymentStatus || "pending",
     checkoutExpiresAt: review.checkoutExpiresAt || null,
   };
+}
+
+export function recordOnlineTermsAcceptance(booking: BookingDocument) {
+  const version = bookingReviewVersion(booking);
+  const termsVersion = getReviewTermsVersion();
+  if (booking.bookingReview?.termsAccepted && booking.bookingReview.acceptedBookingVersion === version && booking.bookingReview.termsVersion === termsVersion) return;
+  const acceptedAt = new Date();
+  const history = [...(booking.bookingReview?.acceptanceHistory || []), { acceptedAt, termsVersion, bookingVersion: version }].slice(-50);
+  for (const [key, value] of Object.entries({ enabled: true, termsAccepted: true, acceptedAt, termsVersion,
+    acceptedBookingVersion: version, confirmedAt: acceptedAt,
+    whatsappStatus: booking.bookingReview?.whatsappStatus || "not_sent", acceptanceHistory: history })) {
+    booking.set(`bookingReview.${key}`, value);
+  }
+}
+
+function reviewEncryptionKey() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new HttpError(503, "Review link encryption is not configured");
+  return crypto.createHash("sha256").update("ancient-trails/booking-review/v1:" + secret).digest();
+}
+
+export function encryptReviewToken(token: string) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", reviewEncryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), ciphertext].map(part => part.toString("base64url")).join(".");
+}
+
+export function decryptReviewToken(value: string) {
+  const [iv, tag, ciphertext] = value.split(".").map(part => Buffer.from(part, "base64url"));
+  if (!iv || !tag || !ciphertext) throw new HttpError(409, "Resend the review link before copying it");
+  const decipher = crypto.createDecipheriv("aes-256-gcm", reviewEncryptionKey(), iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
 }
 
 // Payment updates deliberately do not change the customer-approved itinerary or price.

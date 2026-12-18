@@ -40,6 +40,9 @@ function update(doc, changes) {
   return doc;
 }
 function setup(t) {
+  const previousJwt = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'fixture-review-encryption-secret';
+  t.after(() => previousJwt === undefined ? delete process.env.JWT_SECRET : process.env.JWT_SECRET = previousJwt);
   for (const [key, value] of Object.entries({ FRONTEND_URL: 'https://fixture-tunnel.example.test', RAZORPAY_KEY_ID: 'rzp_test_fixture', RAZORPAY_KEY_SECRET: 'fixture-secret', MSG91_AUTH_KEY: 'fixture-msg91' })) {
     const previous = process.env[key]; process.env[key] = value;
     t.after(() => previous === undefined ? delete process.env[key] : process.env[key] = previous);
@@ -89,6 +92,46 @@ test('review tokens have 256 bits of randomness, hash at rest, and bounded expir
     assert.match(token, /^[a-f0-9]{64}$/); assert.notEqual(tokenHash, token);
     assert.equal(tokenHash, policy.hashReviewToken(token)); assert.ok(expiresAt > new Date());
   }
+});
+
+test('online acceptance records the current booking and terms without creating a link', t => {
+  const f = setup(t);
+  f.booking.bookingReview = undefined;
+  policy.recordOnlineTermsAcceptance(f.booking);
+  const acceptedAt = +f.booking.bookingReview.acceptedAt;
+  const review = policy.formatBookingReview(f.booking);
+  assert.equal(review.termsAccepted, true);
+  assert.equal(+review.confirmedAt, acceptedAt);
+  assert.equal(review.acceptedBookingVersion, policy.bookingReviewVersion(f.booking));
+  assert.equal(review.acceptedTermsVersion, policy.getReviewTermsVersion());
+  assert.equal(review.linkStatus, 'not_generated');
+  policy.recordOnlineTermsAcceptance(f.booking);
+  assert.equal(+f.booking.bookingReview.acceptedAt, acceptedAt);
+  assert.equal(f.booking.bookingReview.acceptanceHistory.length, 1);
+  f.booking.grandTotal += 100;
+  assert.equal(policy.formatBookingReview(f.booking).termsAccepted, false);
+});
+
+test('copy and resend recover the same encrypted active link after reloading', async t => {
+  const f = setup(t);
+  const created = response();
+  await controller.generateBookingReviewLink(f.request(), created);
+  const originalHash = f.booking.bookingReview.tokenHash;
+  const originalExpiry = +f.booking.bookingReview.expiresAt;
+  const ciphertext = f.booking.bookingReview.encryptedToken;
+  assert.ok(ciphertext);
+  assert.ok(!ciphertext.includes(created.body.data.url.split('/').pop()));
+  for (const sendWhatsapp of [false, true]) {
+    if (sendWhatsapp) t.mock.method(axios, 'post', async () => ({ data: { type: 'success', request_id: 'fixture' } }));
+    const reused = response();
+    await controller.generateBookingReviewLink(f.request({ reuseExisting: true, sendWhatsapp }), reused);
+    assert.equal(reused.body.data.url, created.body.data.url);
+    assert.equal(f.booking.bookingReview.tokenHash, originalHash);
+    assert.equal(+f.booking.bookingReview.expiresAt, originalExpiry);
+    assert.ok(!JSON.stringify(reused.body.data.bookingReview).includes(ciphertext));
+  }
+  await controller.revokeBookingReviewLink(f.request(), response());
+  assert.equal(f.booking.bookingReview.encryptedToken, undefined);
 });
 
 test('links follow FRONTEND_URL across tunnel, production, and future domain changes', t => {

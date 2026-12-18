@@ -1,5 +1,6 @@
 import { bookingTourModel, bookingDepartureModel, type BookingTourScope } from "../services/booking/booking-tour-scope";
-import { assertReviewPaymentVersion, formatBookingReview } from "../services/booking/booking-review-policy";
+import { assertReviewPaymentVersion, formatBookingReview, recordOnlineTermsAcceptance } from "../services/booking/booking-review-policy";
+import { notifyBookingPaymentDetails, transactionalConsentUpdate } from "../services/booking/payment-details-whatsapp.service";
 import { getBookingTaxSettings, getSavedBookingTaxSettings } from "../services/booking/booking-tax-settings";
 import { normalizeMobileNumber } from "../utils/mobileNumber";
 import { calculateDeposit } from "../services/booking/booking.deposit";
@@ -268,6 +269,7 @@ const travellerPayloadSchema = z.object({
 
 const bookingPayloadSchema = z
   .object({
+    termsAccepted: z.boolean().optional(),
     emergencyContactName: z.string().trim().max(120).optional(),
     emergencyContactMobileNumber: optionalMobileNumberField.optional(),
     tourId: requiredCodeField("Tour ID", 40),
@@ -400,6 +402,8 @@ const bookingPayloadSchema = z
 // Admin bookings can include large groups; public request limits remain unchanged.
 const adminGuestCountSchema = z.coerce.number().int().min(0);
 const adminBookingPayloadSchema = bookingPayloadSchema.safeExtend({
+  whatsappTransactionalConsent: z.boolean().optional(),
+  sendPaymentDetails: z.boolean().optional(),
   sourceEnquiryCategory: z.enum(["normal", "group", "customise"]).optional(),
   totalGuest: adminGuestCountSchema.min(1),
   adultCount: adminGuestCountSchema,
@@ -728,6 +732,10 @@ export async function updateBookingTravelDetails(request: Request, response: Res
 export function formatBooking(booking: BookingDocument, tour?: { inclusions?: string[]; exclusions?: string[] } | null) {
   return {
     bookingReview: formatBookingReview(booking),
+    whatsappTransactionalConsent: booking.whatsappTransactionalConsent === true,
+    whatsappTransactionalConsentAt: booking.whatsappTransactionalConsentAt || null,
+    whatsappTransactionalConsentSource: booking.whatsappTransactionalConsentSource || null,
+    paymentDetailsWhatsapp: booking.paymentDetailsWhatsapp || null,
     id: booking._id.toString(),
     invoiceNumber: getBookingInvoiceNumber(booking),
     invoiceIssuedAt: booking.invoiceIssuedAt,
@@ -1356,6 +1364,7 @@ function createReceipt() {
 }
 
 async function createReservedBookingForPayment({
+  termsAccepted,
   amount,
   amountRupees,
   bookingDraft,
@@ -1367,6 +1376,7 @@ async function createReservedBookingForPayment({
   existingBookingId,
   reviewBookingVersion,
 }: {
+  termsAccepted?: boolean;
   amount: number;
   amountRupees: number;
   bookingDraft: BookingDraft;
@@ -1476,6 +1486,7 @@ async function createReservedBookingForPayment({
       }
 
       bookingToHold.holdExpiresAt = createHoldExpiry(now);
+      if (termsAccepted) recordOnlineTermsAcceptance(bookingToHold);
       await bookingToHold.save({ session: databaseSession });
       booking = bookingToHold;
 
@@ -3699,6 +3710,10 @@ export async function createOfflineBooking(request: Request, response: Response)
       if (!booking) throw error;
     }
   }
+  if (payload.termsAccepted) {
+    recordOnlineTermsAcceptance(booking);
+    await booking.save();
+  }
   if (!booking.offlineSubmissionToken) {
     const updated = await Booking.findOneAndUpdate({
       _id: booking._id,
@@ -3801,6 +3816,7 @@ export async function createBookingPaymentOrder(
       },
     });
     const { paymentSession } = await createReservedBookingForPayment({
+      termsAccepted: payload.termsAccepted,
       amount,
       amountRupees,
       bookingDraft,
@@ -4563,6 +4579,21 @@ export async function sendBookingFinalPaymentWhatsappManually(
   request: Request,
   response: Response
 ): Promise<void> {
+  if (request.body?.paymentDetails === true) {
+    await withBookingCollectionLock(request, async () => {
+      const parsed = z.object({ paymentDetails: z.literal(true), whatsappTransactionalConsent: z.boolean().optional(),
+        paymentOption: z.enum(["advance", "full"]).optional() }).strict().safeParse(request.body);
+      if (!parsed.success) throw new HttpError(400, "Invalid payment details request");
+      const booking = await Booking.findById(request.params.id);
+      if (!booking) throw new HttpError(404, "Booking not found");
+      const consent = transactionalConsentUpdate(parsed.data.whatsappTransactionalConsent, booking);
+      if (Object.keys(consent).length) await Booking.updateOne({ _id: booking._id }, { $set: consent });
+      const updated = await notifyBookingPaymentDetails(String(booking._id), true, parsed.data.paymentOption);
+      response.json({ success: true, message: "Payment notification processed", data: { booking: formatBooking(updated),
+        finalPaymentUrl: "", requestId: updated.paymentDetailsWhatsapp?.messageId || "" } });
+    });
+    return;
+  }
   await withBookingCollectionLock(request, () => createAdminBookingPaymentLinkInternal(request, response, true));
 }
 
@@ -6031,6 +6062,7 @@ export async function createBooking(
     booking = await Booking.create({
       ...await createBookingDraft(payload, snapshotPayload),
       bookingReview: { enabled: true, termsAccepted: false, whatsappStatus: "not_sent" },
+      ...transactionalConsentUpdate(payload.whatsappTransactionalConsent),
       balanceAmount: Math.max(0, (snapshotPayload?.pricingSnapshot.grandTotal || 0) + (payload.airfareIncludedInTotal ? 0 : payload.airFlightCharges) - amountPaid),
       paymentMode,
       confirmationToken: amountPaid > 0 ? createConfirmationToken() : undefined,
@@ -6059,7 +6091,8 @@ export async function createBooking(
     success: true,
     message: "Booking created successfully",
     data: {
-      booking: formatBooking(booking),
+      booking: formatBooking(["razorpay", "bank_transfer"].includes(booking.paymentMethod || "")
+        ? await notifyBookingPaymentDetails(String(booking._id), payload.sendPaymentDetails === true) : booking),
     },
   });
 }
@@ -6127,6 +6160,7 @@ async function updateBookingInternal(
       (updatePayload.balanceAmount || 0) > 0;
     const bookingUpdate = {
       ...updatePayload,
+      ...transactionalConsentUpdate(payload.whatsappTransactionalConsent, existingBooking),
       ...(!(existingBooking.amountPaid || 0) ? { paymentMode: payload.paymentMethod === "razorpay" ? "online" as const : payload.paymentMethod === "bank_transfer" ? "bank_transfer" as const : "offline" as const } : {}),
       offlinePaymentHistory: offlineReceiptHistory(existingBooking, updatePayload.amountPaid || 0, payload.paymentMethod || "Offline", existingBooking.paymentMode || "offline"),
       paymentLifecyclePending: Boolean(existingBooking.paymentLifecyclePending || isPaid && ((updatePayload.amountPaid || 0) >= (updatePayload.grandTotal || 0) || updatePayload.airfareExcluded && !updatePayload.airfareIncludedInTotal && (updatePayload.airFlightCharges || 0) > 0 && (updatePayload.amountPaid || 0) >= (updatePayload.grandTotal || 0) - (updatePayload.airFlightCharges || 0))),
@@ -6210,7 +6244,8 @@ async function updateBookingInternal(
       success: true,
       message: "Booking updated successfully",
       data: {
-        booking: formatBooking(booking),
+        booking: formatBooking(["razorpay", "bank_transfer"].includes((booking as BookingDocument).paymentMethod || "")
+          ? await notifyBookingPaymentDetails(String((booking as BookingDocument)._id), payload.sendPaymentDetails === true) : booking),
       },
     });
   } catch (error) {
@@ -6557,6 +6592,10 @@ export async function createSmartCollectBookingDraft(body: unknown, scope: strin
   if (["cancelled", "expired"].includes(booking.bookingStatus || "") ||
       (booking.paymentStatus !== "paid" && booking.recoveryExpiresAt && booking.recoveryExpiresAt <= new Date())) {
     throw new HttpError(409, "This bank-transfer booking has expired; contact our team before sending payment");
+  }
+  if (payload.termsAccepted) {
+    recordOnlineTermsAcceptance(booking);
+    await booking.save();
   }
   return booking;
 }

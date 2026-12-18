@@ -16,6 +16,7 @@ import { assertReviewCheckoutEditable, bookingReviewVersion, reviewContentChange
 export interface BookingReviewRecord {
   enabled: boolean;
   tokenHash?: string;
+  encryptedToken?: string;
   expiresAt?: Date | null;
   revokedAt?: Date | null;
   generatedAt?: Date | null;
@@ -226,6 +227,18 @@ export interface IBooking {
   recoveryEmailSentAt?: Date | null;
   recoveryEmailError?: string;
   whatsappMarketingConsent?: boolean;
+  whatsappTransactionalConsent?: boolean;
+  whatsappTransactionalConsentAt?: Date | null;
+  whatsappTransactionalConsentSource?: string | null;
+  paymentDetailsWhatsapp?: {
+    status: "sending" | "sent" | "failed" | "skipped";
+    messageId?: string;
+    attemptedAt?: Date;
+    automaticAttemptedAt?: Date;
+    sentAt?: Date | null;
+    error?: string;
+    failures?: Array<{ attemptedAt: Date; error: string }>;
+  };
   whatsappFeedbackStatus?: "not_sent" | "sending" | "sent" | "failed";
   whatsappFeedbackLastSentAt?: Date | null;
   whatsappFeedbackLastAttemptAt?: Date | null;
@@ -544,6 +557,7 @@ const bookingSchema = new Schema<IBooking>(
       type: new Schema<BookingReviewRecord>({
         enabled: { type: Boolean, default: true },
         tokenHash: { type: String, select: false },
+        encryptedToken: { type: String, select: false },
         expiresAt: Date, revokedAt: Date, generatedAt: Date,
         termsAccepted: { type: Boolean, default: false },
         acceptedAt: Date, termsVersion: String, acceptedBookingVersion: String, confirmedAt: Date,
@@ -826,6 +840,16 @@ const bookingSchema = new Schema<IBooking>(
     whatsappMarketingConsent: {
       type: Boolean,
       default: true,
+    },
+    whatsappTransactionalConsent: { type: Boolean, default: false },
+    whatsappTransactionalConsentAt: { type: Date, default: null },
+    whatsappTransactionalConsentSource: { type: String, default: null },
+    paymentDetailsWhatsapp: {
+      type: new Schema({
+        status: { type: String, enum: ["sending", "sent", "failed", "skipped"] },
+        messageId: String, attemptedAt: Date, automaticAttemptedAt: Date, sentAt: Date, error: String,
+        failures: { type: [{ _id: false, attemptedAt: Date, error: String }], default: [] },
+      }, { _id: false }), default: undefined,
     },
     whatsappFeedbackStatus: {
       type: String,

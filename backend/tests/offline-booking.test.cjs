@@ -39,6 +39,27 @@ function mockTour(t, departure) {
   t.mock.method(TourDeparture, 'findOne', async () => departure);
 }
 
+test('self-service offline submissions save explicit terms acceptance for the admin review box', async t => {
+  const { departure, payload } = fixture();
+  mockTour(t, departure);
+  t.mock.method(SmartCollectAccount, 'exists', async () => false);
+  let saved;
+  t.mock.method(Booking, 'findOne', async () => saved || null);
+  t.mock.method(Booking, 'create', async values => { saved = new Booking({ ...values, bookingReference: 'ATTEST' }); return saved; });
+  t.mock.method(Booking.prototype, 'save', async function () { return this; });
+  const alertsSent = t.mock.method(alerts, 'notifyOfflineBookingAdmins', async () => {});
+  await createOfflineBooking({ body: { ...payload, termsAccepted: true } }, response());
+  const policy = require('../dist/services/booking/booking-review-policy');
+  const review = policy.formatBookingReview(saved);
+  assert.equal(review.termsAccepted, true);
+  assert.ok(review.acceptedAt);
+  assert.ok(review.confirmedAt);
+  assert.equal(review.linkStatus, 'not_generated');
+  assert.equal(saved.paymentStatus, 'pending');
+  assert.equal(saved.amountPaid, 0);
+  assert.equal(alertsSent.mock.callCount(), 1);
+});
+
 for (const tourType of ['Domestic', 'International']) {
   test(`${tourType} booking persists server-calculated TCS and rejects client exemption overrides`, async t => {
     const { departure, payload } = fixture();
