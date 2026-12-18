@@ -145,6 +145,10 @@ export type BookingHotelDetail = { destination: string; hotel: string; category:
 export type BookingFlightDetail = { transportType?: "flight" | "train"; from: string; to: string; airline: string; seats: number; dateTime: string };
 
 export type AdminBooking = {
+  whatsappTransactionalConsent?: boolean;
+  whatsappTransactionalConsentAt?: string | null;
+  whatsappTransactionalConsentSource?: string | null;
+  paymentDetailsWhatsapp?: { status: "sending" | "sent" | "failed" | "skipped"; messageId?: string; sentAt?: string | null; error?: string } | null;
   bookingReview?: BookingReviewState | null;
   invoiceNumber?: string;
   invoiceIssuedAt?: string;
@@ -238,14 +242,14 @@ export type AdminBooking = {
 export type BookingReviewState = {
   bookingVersion: string; termsVersion: string; termsAccepted: boolean;
   acceptedAt: string | null; acceptedTermsVersion: string; acceptedBookingVersion: string;
-  confirmedAt: string | null; linkStatus: "active" | "expired" | "revoked";
+  confirmedAt: string | null; linkStatus: "active" | "expired" | "revoked" | "not_generated";
   expiresAt: string | null; generatedAt: string | null;
   whatsappStatus: "not_sent" | "sending" | "sent" | "failed";
   whatsappSentAt: string | null; whatsappError: string; paymentStatus: string;
   checkoutExpiresAt: string | null;
 };
 
-export function generateAdminBookingReviewLink(id: string, options: { sendWhatsapp?: boolean; token?: string } = {}) {
+export function generateAdminBookingReviewLink(id: string, options: { sendWhatsapp?: boolean; reuseExisting?: boolean; token?: string } = {}) {
   return apiRequest<{ url: string; bookingReview: BookingReviewState }>(`/api/admin/bookings/${encodeURIComponent(id)}/review-link`, {
     method: "POST", headers: getAdminHeaders(), body: JSON.stringify(options),
   });
@@ -312,6 +316,8 @@ export async function shareAdminBookingReceipt(id: string, receiptId: string, pd
 }
 
 export type BookingPayload = {
+  whatsappTransactionalConsent?: boolean;
+  sendPaymentDetails?: boolean;
   sourceEnquiryCategory?: "normal" | "group" | "customise";
   tourScope?: "master" | "customise";
   paymentMode?: "online" | "offline" | "bank_transfer";
@@ -511,7 +517,7 @@ export async function sendAdminBookingRecoveryEmail(id: string) {
   );
 }
 
-export async function sendAdminBookingFinalPaymentWhatsapp(id: string) {
+export async function sendAdminBookingFinalPaymentWhatsapp(id: string, options?: { paymentDetails: true; whatsappTransactionalConsent?: boolean; paymentOption?: BookingPaymentOption }) {
   return apiRequest<{
     booking: AdminBooking;
     finalPaymentUrl: string;
@@ -519,6 +525,7 @@ export async function sendAdminBookingFinalPaymentWhatsapp(id: string) {
   }>(`/api/admin/bookings/${id}/final-payment-whatsapp`, {
     method: "POST",
     headers: getAdminHeaders(),
+      ...(options ? { body: JSON.stringify(options) } : {}),
   });
 }
 

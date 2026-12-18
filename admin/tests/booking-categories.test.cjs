@@ -18,15 +18,16 @@ const context = vm.createContext({});
 vm.runInContext(code, context);
 const category = context.getBookingCategory;
 
-test("regular bookings include older records without a tour scope", () => {
-  assert.equal(category({ totalGuest: 1 }), "normal");
-  assert.equal(category({ totalGuest: 9, tourScope: "master" }), "normal");
+test("regular and older bookings appear in the combined group booking category", () => {
+  assert.equal(category({ totalGuest: 1 }), "group");
+  assert.equal(category({ totalGuest: 9, tourScope: "master" }), "group");
+  assert.equal(category({ sourceEnquiryCategory: "normal" }), "group");
 });
 
-test("only bookings converted from group enquiries are group bookings", () => {
+test("group enquiry bookings share the category with regular bookings", () => {
   assert.equal(category({ totalGuest: 1, sourceEnquiryCategory: "group" }), "group");
   assert.equal(category({ totalGuest: 33, sourceEnquiryCategory: "group" }), "group");
-  assert.equal(category({ totalGuest: 33 }), "normal");
+  assert.equal(category({ totalGuest: 33 }), "group");
 });
 
 test("customised bookings stay in their category regardless of group size", () => {
@@ -47,7 +48,7 @@ test("cancelled bookings move out of every active category", () => {
 
 test("expired and pending bookings keep their original category", () => {
   for (const bookingStatus of ["expired", "payment_pending", "payment_processing"]) {
-    assert.equal(category({ bookingStatus, totalGuest: 1 }), "normal");
+    assert.equal(category({ bookingStatus, totalGuest: 1 }), "group");
     assert.equal(category({ bookingStatus, totalGuest: 10, sourceEnquiryCategory: "group" }), "group");
   }
 });

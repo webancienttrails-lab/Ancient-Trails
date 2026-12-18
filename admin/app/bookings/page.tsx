@@ -90,10 +90,9 @@ type BookingMetric = {
   descriptionTone: string;
 };
 
-type BookingCategory = "normal" | "group" | "customise" | "cancelled";
+type BookingCategory = "group" | "customise" | "cancelled";
 
 const bookingTabs: Array<{ value: BookingCategory; label: string }> = [
-  { value: "normal", label: "Bookings" },
   { value: "group", label: "Group Booking" },
   { value: "customise", label: "Customised Booking" },
   { value: "cancelled", label: "Cancelled Booking" },
@@ -102,8 +101,7 @@ const bookingTabs: Array<{ value: BookingCategory; label: string }> = [
 function getBookingCategory(booking: AdminBooking): BookingCategory {
   if (booking.bookingStatus === "cancelled") return "cancelled";
   if (booking.tourScope === "customise") return "customise";
-  if (booking.sourceEnquiryCategory === "group") return "group";
-  return "normal";
+  return "group";
 }
 
 /* =========================================================
@@ -539,7 +537,7 @@ export default function BookingsPage() {
 
   const [searchQuery, setSearchQuery] =
     useState("");
-  const [selectedCategory, setSelectedCategory] = useState<BookingCategory>("normal");
+  const [selectedCategory, setSelectedCategory] = useState<BookingCategory>("group");
 
   const [
     isLoadingBookings,

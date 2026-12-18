@@ -1,7 +1,5 @@
 "use client";
 
-import { openAdminRazorpayCheckout } from "@/lib/razorpay-checkout";
-import { createAdminBankTransfer } from "@/lib/bank-transfer";
 import { formatBookingPaymentMethod } from "@/lib/bookings";
 import { BookingBankTransferHistory } from "@/components/booking-bank-transfer-history";
 import { AirfareDisclosure } from "@/components/airfare-disclosure";
@@ -177,8 +175,8 @@ const paymentMethodOptions: Array<{
 }> = [
   { label: "Cash", value: "cash" },
   { label: "Cheque", value: "cheque" },
-  { label: "Bank Transfer (NEFT / IMPS / RTGS)", value: "bank_transfer" },
-  { label: "Online Payment", value: "razorpay" },
+  { label: "Send Bank Details", value: "bank_transfer" },
+  { label: "Send QR / UPI", value: "razorpay" },
 ];
 
 const paymentLinkPurposeOptions: Array<{
@@ -279,6 +277,7 @@ function createEmptyBookingForm(
     selectedAccommodationOptionId: "",
     paymentOption: "advance",
     paymentMethod: "cash",
+    whatsappTransactionalConsent: false,
     amountPaid: "",
     airFlightCharges: "",
 
@@ -525,6 +524,7 @@ function bookingToForm(
 ): BookingFormState {
   return {
     paymentMode: booking.paymentMode,
+    whatsappTransactionalConsent: booking.whatsappTransactionalConsent === true,
     tourId: booking.tourId,
     departureId: booking.departureId || "",
     selectedAccommodationOptionId:
@@ -643,6 +643,7 @@ function createBookingPayload(
       form.paymentOption,
     paymentMethod:
       form.paymentMethod || undefined,
+    whatsappTransactionalConsent: form.whatsappTransactionalConsent === true,
     paymentMode: form.paymentMode || (form.paymentMethod === "bank_transfer" ? "bank_transfer" : form.paymentMethod === "razorpay" ? "online" : "offline"),
     amountPaid: !form.paymentMode && ["bank_transfer", "razorpay"].includes(form.paymentMethod) ? 0 : toWholeNumber(form.amountPaid),
     airFlightCharges:
@@ -1013,7 +1014,14 @@ function getBookingDueAmount(booking: AdminBooking): number {
 }
 
 function getBookingPaymentMethodLabel(booking: AdminBooking): string {
-  return formatBookingPaymentMethod(booking);
+  const method = formatBookingPaymentMethod(booking);
+  if ((booking.amountPaid || 0) > 0 && (booking.paymentProvider === "razorpay" || booking.paymentMethod === "razorpay")) {
+    if (!booking.paymentMethod || booking.paymentMethod === "razorpay") return "Razorpay Payment";
+    const details = booking.paymentMode === "bank_transfer" && booking.paymentMethod !== "bank_transfer"
+      ? `Bank Transfer · ${method}` : method;
+    return `Razorpay Payment (${details})`;
+  }
+  return method;
 }
 
 function getPaymentHistoryItems(
@@ -1472,6 +1480,7 @@ function BookingInnerPageContent() {
   const searchParams = useSearchParams();
   const enquiryId = searchParams.get("enquiryId") || "";
   const requestedCategory = searchParams.get("category") || (searchParams.get("scope") === "customise" ? "customise" : "normal");
+  const groupBookingEntry = searchParams.get("entry");
   const [groupEnquiries, setGroupEnquiries] = useState<AdminEnquiry[]>([]);
   const [sourceEnquiryCategory, setSourceEnquiryCategory] = useState<BookingPayload["sourceEnquiryCategory"]>();
   const [tourScope, setTourScope] = useState<"master" | "customise">("master");
@@ -1726,10 +1735,12 @@ function BookingInnerPageContent() {
         ) {
           const enquiry = enquiryId ? (await getAdminEnquiry(enquiryId)).data.enquiry : null;
           const context = getBookingAddContext(requestedCategory, enquiry ? getEnquiryCategory(enquiry) : undefined);
-          if (requestedCategory === "group" && !enquiry) {
-            const response = await listAdminEnquiries();
-            if (!isMounted) return;
-            setGroupEnquiries(response.data.enquiries.filter((item) => getEnquiryCategory(item) === "group" && !item.isBlacklisted));
+          if (requestedCategory === "group" && !enquiry && groupBookingEntry !== "form") {
+            if (groupBookingEntry === "enquiry") {
+              const response = await listAdminEnquiries();
+              if (!isMounted) return;
+              setGroupEnquiries(response.data.enquiries.filter((item) => getEnquiryCategory(item) === "group" && !item.isBlacklisted));
+            }
             setSourceEnquiryCategory(undefined);
             return;
           }
@@ -1890,6 +1901,7 @@ function BookingInnerPageContent() {
     bookingId,
     enquiryId,
     requestedCategory,
+    groupBookingEntry,
     mode,
     toast,
   ]);
@@ -2513,7 +2525,7 @@ function BookingInnerPageContent() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (mode === "add" && bookingForm.paymentMethod === "razorpay" && !checkoutPaymentOption) {
-      toast.error("Select payment amount", "Choose Advance or Full before opening Razorpay checkout.");
+      toast.error("Select payment amount", "Choose Advance or Full before sending payment details.");
       return;
     }
     await saveBooking(undefined, checkoutPaymentOption || undefined);
@@ -2523,25 +2535,30 @@ function BookingInnerPageContent() {
     if (paymentInProgress.current) return;
     setCheckoutPaymentOption(null);
     updateBookingForm("paymentMethod", value);
-    if (mode === "add" && value === "bank_transfer" && bookingFormRef.current?.reportValidity()) {
-      void saveBooking(value);
-    }
+    if (["razorpay", "bank_transfer"].includes(value)) setBookingForm(current => ({ ...current, amountPaid: String(selectedBooking?.amountPaid || 0) }));
   }
 
   function handlePayNow(value: BookingPaymentOption) {
     if (paymentInProgress.current) return;
     setCheckoutPaymentOption(value);
-    if (selectedBooking?.paymentMode === "online" && selectedBooking.paymentStatus !== "paid") {
-      setBookingForm(current => ({ ...current, paymentOption: value }));
+    if (["razorpay", "bank_transfer"].includes(bookingForm.paymentMethod)) {
+      setBookingForm(current => ({ ...current, paymentOption: value, amountPaid: String(selectedBooking?.amountPaid || 0) }));
     } else updatePaymentOption(value);
   }
 
   async function handleOpenCheckout() {
-    if (!checkoutPaymentOption || paymentInProgress.current) return;
-    if (selectedBooking) {
-      await openSavedCheckout(selectedBooking, checkoutPaymentOption);
+    if (paymentInProgress.current) return;
+    if (!["razorpay", "bank_transfer"].includes(bookingForm.paymentMethod)) return;
+    if (bookingForm.paymentMethod === "razorpay" && !checkoutPaymentOption) return;
+    const paymentOption = checkoutPaymentOption || bookingForm.paymentOption;
+    if (!bookingForm.whatsappTransactionalConsent) {
+      toast.error("Customer consent required", "Obtain the customer's consent and select the WhatsApp consent checkbox before sending.");
+      return;
+    }
+    if (mode === "view" && selectedBooking) {
+      await openSavedCheckout(selectedBooking, paymentOption);
     } else if (bookingFormRef.current?.reportValidity()) {
-      await saveBooking("razorpay", checkoutPaymentOption);
+      await saveBooking(bookingForm.paymentMethod, paymentOption, false, true);
     }
   }
 
@@ -2550,18 +2567,25 @@ function BookingInnerPageContent() {
     paymentInProgress.current = true;
     setIsSaving(true);
     try {
-      const paid = await openAdminRazorpayCheckout(booking, paymentOption);
-      if (paid) {
-        setSelectedBooking(paid);
-        setBookingForm(bookingToForm(paid));
-        toast.success("Payment verified", "Booking confirmed successfully.");
-        router.refresh();
-      }
-    } catch (error) { toast.error("Checkout not completed", getErrorMessage(error)); }
+      const response = await sendAdminBookingFinalPaymentWhatsapp(booking.id, {
+        paymentDetails: true, whatsappTransactionalConsent: bookingForm.whatsappTransactionalConsent === true, paymentOption,
+      });
+      setSelectedBooking(response.data.booking);
+      setBookingForm(bookingToForm(response.data.booking));
+      showPaymentDetailsResult(response.data.booking);
+      router.refresh();
+    } catch (error) { toast.error("Payment details not sent", getErrorMessage(error)); }
     finally { paymentInProgress.current = false; setIsSaving(false); }
   }
 
-  async function saveBooking(methodOverride?: BookingPaymentMethod, paymentOptionOverride?: BookingPaymentOption, reviewOnly = false) {
+  function showPaymentDetailsResult(booking: AdminBooking) {
+    const notification = booking.paymentDetailsWhatsapp;
+    if (notification?.status === "sent") toast.success("Payment details submitted to MSG91", "Payment remains pending until verified. Delivery to the customer is not yet confirmed.");
+    else if (notification?.status === "sending") toast.success("Payment details are being sent");
+    else toast.error("Booking saved; payment details not sent", notification?.error || "Check the customer's transactional WhatsApp consent before resending.");
+  }
+
+  async function saveBooking(methodOverride?: BookingPaymentMethod, paymentOptionOverride?: BookingPaymentOption, reviewOnly = false, sendDetails = false) {
     if (paymentInProgress.current) return;
     if (mode === "add" && savedPaymentBooking.current) {
       router.push("/bookings/view?bookingId=" + encodeURIComponent(savedPaymentBooking.current.id));
@@ -2647,6 +2671,7 @@ function BookingInnerPageContent() {
           form
         );
       payload.tourScope = tourScope;
+      if (!reviewOnly && externalPayment && sendDetails) payload.sendPaymentDetails = true;
       if (sourceEnquiryCategory) payload.sourceEnquiryCategory = sourceEnquiryCategory;
 
       /*
@@ -2656,7 +2681,6 @@ function BookingInnerPageContent() {
         mode === "edit" &&
         bookingId
       ) {
-        if (form.paymentMethod === "bank_transfer" && selectedBooking) payload.paymentOption = selectedBooking.paymentOption;
         if (selectedBooking?.cancelledTravellerIds?.length) {
           payload.travellers = payload.travellers?.map((traveller, index) => ({ ...traveller,
             id: selectedBooking.travellers?.[index]?.id || `guest-${index + 1}` }));
@@ -2672,13 +2696,7 @@ function BookingInnerPageContent() {
           response.message
         );
 
-        if (form.paymentMethod === "bank_transfer" && response.data.booking.bookingReview?.termsAccepted) {
-          savedPaymentBooking.current = response.data.booking;
-          await createAdminBankTransfer(response.data.booking.id, { purpose: paymentOptionOverride || form.paymentOption });
-          router.push("/bookings/bank-transfer/?bookingId=" + encodeURIComponent(response.data.booking.id));
-          router.refresh();
-          return;
-        }
+        if (externalPayment) showPaymentDetailsResult(response.data.booking);
 
         router.push(
           `/bookings/view?bookingId=${encodeURIComponent(
@@ -2704,14 +2722,8 @@ function BookingInnerPageContent() {
         const sent = await generateAdminBookingReviewLink(booking.id, { sendWhatsapp: true });
         if (sent.data.bookingReview.whatsappStatus === "failed") toast.error("Booking saved; link not sent", sent.data.bookingReview.whatsappError);
         else toast.success("T&C link submitted to MSG91", "Delivery requires the review template to be approved in the configured language for your WhatsApp sender.");
-      } else if (form.paymentMethod === "razorpay") {
-        const paid = await openAdminRazorpayCheckout(booking);
-        if (paid) toast.success("Payment verified", "Booking confirmed successfully.");
-      } else if (form.paymentMethod === "bank_transfer") {
-        await createAdminBankTransfer(booking.id, { purpose: form.paymentOption });
-        router.push("/bookings/bank-transfer/?bookingId=" + encodeURIComponent(booking.id));
-        router.refresh();
-        return;
+      } else if (externalPayment) {
+        showPaymentDetailsResult(booking);
       } else {
         toast.success("Booking added", response.message);
       }
@@ -2864,8 +2876,20 @@ function BookingInnerPageContent() {
         {!isLoading && !loadError && mode === "add" && requestedCategory === "group" && !enquiryId ? (
           <section className="rounded-sm border border-border bg-white p-6 shadow-sm shadow-stone-200/40">
             <h2 className="text-lg font-bold text-foreground">Add Group Booking</h2>
-            <p className="mt-1 mb-5 text-xs text-foreground/55">Select a Group Enquiry to prefill its tour, travellers and lead contact.</p>
-            {groupEnquiries.length ? (
+            <p className="mt-1 mb-5 text-xs text-foreground/55">Fill the booking form or select a Group Enquiry to prefill its details.</p>
+            <div className="mb-5 flex flex-wrap gap-2">
+              <Button type="button" variant={groupBookingEntry === "form" ? "default" : "outline"}
+                aria-pressed={groupBookingEntry === "form"}
+                onClick={() => router.push("/bookings/add?category=group&entry=form")}>
+                Fill Form
+              </Button>
+              <Button type="button" variant={groupBookingEntry === "enquiry" ? "default" : "outline"}
+                aria-pressed={groupBookingEntry === "enquiry"}
+                onClick={() => router.push("/bookings/add?category=group&entry=enquiry")}>
+                Select Enquiry
+              </Button>
+            </div>
+            {groupBookingEntry === "enquiry" ? groupEnquiries.length ? (
               <FormField label="Group Enquiry" required>
                 <select className={inputClassName} value="" onChange={(event) => {
                   if (event.target.value) router.push(`/bookings/add?category=group&enquiryId=${encodeURIComponent(event.target.value)}`);
@@ -2876,12 +2900,12 @@ function BookingInnerPageContent() {
                   ))}
                 </select>
               </FormField>
-            ) : <p className="text-sm text-foreground/60">No Group Enquiries are available. Add a Group Enquiry in Enquiries first.</p>}
+            ) : <p className="text-sm text-foreground/60">No Group Enquiries are available. Add a Group Enquiry in Enquiries first.</p> : null}
           </section>
         ) : null}
 
         {!isLoading &&
-        !loadError && !(mode === "add" && requestedCategory === "group" && !enquiryId) ? (
+        !loadError && !(mode === "add" && requestedCategory === "group" && !enquiryId && groupBookingEntry !== "form") ? (
           <form
             ref={bookingFormRef}
             onSubmit={
@@ -3654,6 +3678,18 @@ function BookingInnerPageContent() {
               ) : null}
               {selectedBooking && !selectedBooking.archivedAt && !["cancelled", "expired"].includes(selectedBooking.bookingStatus || "") ? <BookingReviewLink key={`${selectedBooking.id}:${selectedBooking.updatedAt}`} booking={selectedBooking} /> : null}
               {paymentAwaitingTerms ? <p className="text-sm text-foreground/65 sm:col-span-2">Send the review link first. Payment controls become available after the customer accepts the Terms & Conditions and submits or pays.</p> : null}
+              <label className="flex items-start gap-3 text-sm text-foreground/75 sm:col-span-2">
+                <input type="checkbox" checked={bookingForm.whatsappTransactionalConsent === true} disabled={isSaving}
+                  onChange={event => updateBookingForm("whatsappTransactionalConsent", event.target.checked)}
+                  className="mt-0.5 size-4 accent-primary" />
+                <span>The customer has explicitly consented to receive transactional payment notifications on their registered WhatsApp number.</span>
+              </label>
+              {selectedBooking?.paymentDetailsWhatsapp ? <p role={selectedBooking.paymentDetailsWhatsapp.status === "failed" || selectedBooking.paymentDetailsWhatsapp.status === "skipped" ? "alert" : "status"}
+                className={cn("text-xs sm:col-span-2", selectedBooking.paymentDetailsWhatsapp.error ? "text-destructive" : "text-foreground/65")}>
+                Payment WhatsApp: {selectedBooking.paymentDetailsWhatsapp.status === "sent" ? "Submitted to MSG91 (delivery unverified)" : selectedBooking.paymentDetailsWhatsapp.status}.
+                {selectedBooking.paymentDetailsWhatsapp.sentAt ? ` ${new Date(selectedBooking.paymentDetailsWhatsapp.sentAt).toLocaleString("en-IN")}.` : ""}
+                {selectedBooking.paymentDetailsWhatsapp.error ? ` ${selectedBooking.paymentDetailsWhatsapp.error}` : ""}
+              </p> : null}
               <fieldset disabled={paymentAwaitingTerms} className="contents">
               <FormSectionTitle>
                 Payment Details
@@ -3669,24 +3705,15 @@ function BookingInnerPageContent() {
 
               {(mode === "add" && bookingForm.paymentMethod === "razorpay" || selectedBooking && bookingForm.paymentMethod === "razorpay" && selectedBooking.paymentStatus !== "paid" && selectedBooking.bookingReview?.termsAccepted) ? (
                 <div className="flex flex-wrap items-center gap-3 rounded-sm border border-primary/20 p-4 text-sm sm:col-span-2">
-                  <Button type="button" disabled={isSaving || !checkoutPaymentOption} onClick={() => void handleOpenCheckout()}>Open Razorpay Checkout</Button>
-                  <span>Select Advance or Full, then click Open Razorpay Checkout to pay using UPI, Netbanking or Card. Confirmation follows verified payment.</span>
+                  <Button type="button" disabled={isSaving || !checkoutPaymentOption} onClick={() => void handleOpenCheckout()}>{isSaving ? "Sending..." : "Send QR / UPI"}</Button>
+                  <span>Send payment details to the registered customer WhatsApp number. Payment remains pending until verified.</span>
                 </div>
               ) : null}
-              {mode === "add" ? <p className="text-sm text-foreground/65 sm:col-span-2">Choose Online for UPI, Netbanking or Card checkout, Bank Transfer for NEFT / IMPS / RTGS, or Cash / Cheque for an offline receipt. Online and bank-transfer bookings remain pending until payment is verified. Enter only money actually received for Cash or Cheque; use 0 for an unpaid request.</p> : null}
+              {mode === "add" ? <p className="text-sm text-foreground/65 sm:col-span-2">Send QR / UPI or bank payment details via WhatsApp, or choose Cash / Cheque for an offline receipt. Sending details does not record payment. Enter only money actually received for Cash or Cheque; use 0 for an unpaid request.</p> : null}
               {selectedBooking && bookingForm.paymentMethod === "bank_transfer" && !paymentAwaitingTerms ? (
                 <div className="flex flex-wrap items-center gap-3 rounded-sm border border-primary/20 p-4 text-sm sm:col-span-2">
-                  <Button type="button" disabled={isSaving} onClick={async () => {
-                    if (selectedBooking.hasBankTransfer) { router.push("/bookings/bank-transfer/?bookingId=" + encodeURIComponent(selectedBooking.id)); return; }
-                    if (mode === "edit") { if (bookingFormRef.current?.reportValidity()) await saveBooking(undefined, checkoutPaymentOption || bookingForm.paymentOption); return; }
-                    setIsSaving(true);
-                    try {
-                      await createAdminBankTransfer(selectedBooking.id, { purpose: checkoutPaymentOption || bookingForm.paymentOption });
-                      router.push("/bookings/bank-transfer/?bookingId=" + encodeURIComponent(selectedBooking.id));
-                    } catch (error) { toast.error("Bank details unavailable", getErrorMessage(error)); }
-                    finally { setIsSaving(false); }
-                  }}>Get Bank Details</Button>
-                  <span>Generate bank details for NEFT / IMPS / RTGS. Payment is recorded only after bank verification.</span>
+                  <Button type="button" disabled={isSaving} onClick={() => void handleOpenCheckout()}>{isSaving ? "Sending..." : "Send Bank Details"}</Button>
+                  <span>Send payment details to the registered customer WhatsApp number. Payment remains pending until verified.</span>
                 </div>
               ) : null}
               {selectedBooking?.paymentMode === "offline" && selectedBooking.paymentStatus !== "paid" ? (
@@ -3709,7 +3736,7 @@ function BookingInnerPageContent() {
                       inputClassName
                     }
                   >
-                    <SelectValue>{paymentMethodOptions.find(method => method.value === bookingForm.paymentMethod)?.label || (["neft", "imps", "rtgs"].includes(bookingForm.paymentMethod) ? "Bank Transfer (NEFT / IMPS / RTGS)" : bookingForm.paymentMethod ? "Online Payment" : "Select payment method")}</SelectValue>
+                    <SelectValue>{selectedBooking && providerPayment ? getBookingPaymentMethodLabel(selectedBooking) : paymentMethodOptions.find(method => method.value === bookingForm.paymentMethod)?.label || (["neft", "imps", "rtgs"].includes(bookingForm.paymentMethod) ? "Send Bank Details" : bookingForm.paymentMethod ? "Send QR / UPI" : "Select payment method")}</SelectValue>
                   </SelectTrigger>
 
                   <SelectContent>
@@ -4290,7 +4317,7 @@ function BookingInnerPageContent() {
                     : mode ===
                         "edit"
                       ? selectedBooking?.paymentMode === "offline" && selectedBooking.paymentStatus !== "paid" ? "Mark Paid" : "Update Booking"
-                      : bookingForm.paymentMethod === "razorpay" ? "Proceed to Payment" : bookingForm.paymentMethod === "bank_transfer" ? "Get Bank Details" : "Save Booking"}
+                      : bookingForm.paymentMethod === "razorpay" ? "Send QR / UPI" : bookingForm.paymentMethod === "bank_transfer" ? "Send Bank Details" : "Save Booking"}
                 </Button>
               </div>
             ) : null}
