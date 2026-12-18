@@ -163,7 +163,9 @@ export interface IBooking {
   tourScope?: "master" | "customise";
   sourceEnquiryCategory?: "normal" | "group" | "customise";
   invoiceOverrides?: Record<string, string>;
-  offlinePaymentHistory?: Array<{ id: string; amount: number; method: string; paidAt: Date | null }>;
+  offlinePaymentHistory?: Array<{ id: string; amount: number; method: string; paidAt: Date | null;
+    source?: "admin_received"; transactionReference?: string; payerName?: string; bankName?: string; notes?: string;
+    recordedBy?: string; recordedAt?: Date; requestKey?: string }>;
   tourId: string;
   departureId?: string;
   selectedAccommodationOptionId?: string;
@@ -606,7 +608,9 @@ const bookingSchema = new Schema<IBooking>(
     invoiceDiscount: { type: new Schema({ type: { type: String, enum: ["fixed", "percentage"] }, value: Number, amount: Number, originalSubtotal: Number }, { _id: false }), default: undefined },
     invoiceBilling: { type: new Schema({ companyName: String, gstin: String, billingAddress: String, state: String, stateCode: String, placeOfSupply: String, gstTreatment: { type: String, enum: ["intra_state", "inter_state"] } }, { _id: false }), default: undefined },
     invoiceHistory: { type: [{ _id: false, changedAt: Date, discountAmount: Number, previousTotal: Number, total: Number, billingGstin: String }], default: undefined },
-    offlinePaymentHistory: { type: [{ _id: false, id: { type: String, required: true }, amount: { type: Number, required: true, min: 0 }, method: String, paidAt: { type: Date, default: null } }], default: undefined },
+    offlinePaymentHistory: { type: [{ _id: false, id: { type: String, required: true }, amount: { type: Number, required: true, min: 0 }, method: String, paidAt: { type: Date, default: null },
+      source: { type: String, enum: ["admin_received"] }, transactionReference: String, payerName: String, bankName: String,
+      notes: String, recordedBy: String, recordedAt: Date, requestKey: String }], default: undefined },
     tourId: {
       ...requiredTrimmedString,
       uppercase: true,

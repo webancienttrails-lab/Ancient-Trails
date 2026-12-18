@@ -10,7 +10,7 @@ import { bookingReviewRateLimit, cancelReviewPayment, createReviewPaymentOrder, 
 import { getAdminBookingVoucher, getTravellerBookingVoucher, updateAdminBookingVoucher } from "../controllers/bookingVoucher.controller";
 import { listBookingReceipts, listTravellerPaymentReceipts, shareBookingReceipt, downloadSharedBookingReceipt, receiptPdfUpload } from "../controllers/bookingReceipts.controller";
 import { updateBookingInvoice, previewBookingInvoice } from "../controllers/bookingInvoice.controller";
-import { verifyBookingTcsExemption } from "../controllers/booking.controller";
+import { verifyBookingTcsExemption, recordAdminBookingReceipt } from "../controllers/booking.controller";
 import { authorizePrebookingKycUpload, uploadPrebookingKycDocument } from "../controllers/booking.controller";
 import {
   bankTransferConfig, createInitialBankTransfer, createCustomerBankTransfer, getCustomerBankTransfer,
@@ -117,6 +117,7 @@ router.delete("/:id/review-link", revokeBookingReviewLink);
 router.get("/:id/voucher", getAdminBookingVoucher);
 router.patch("/:id/voucher", updateAdminBookingVoucher);
 router.get("/:id/receipts", listBookingReceipts);
+router.post("/:id/receipts", recordAdminBookingReceipt);
 router.post("/:id/receipts/:receiptId/share", receiptPdfUpload.single("receipt"), shareBookingReceipt);
 router.patch("/:id/invoice", updateBookingInvoice);
 router.post("/:id/invoice/preview", previewBookingInvoice);

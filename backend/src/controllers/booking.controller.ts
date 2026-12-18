@@ -1,6 +1,8 @@
 import { bookingTourModel, bookingDepartureModel, type BookingTourScope } from "../services/booking/booking-tour-scope";
 import { assertReviewPaymentVersion, formatBookingReview, recordOnlineTermsAcceptance } from "../services/booking/booking-review-policy";
 import { notifyBookingPaymentDetails, transactionalConsentUpdate } from "../services/booking/payment-details-whatsapp.service";
+import { manualPaymentSchema, recordManualPayment } from "../services/booking/manual-payment.service";
+import { requiredInitialPayment } from "../services/smart-collect/policy";
 import { getBookingTaxSettings, getSavedBookingTaxSettings } from "../services/booking/booking-tax-settings";
 import { normalizeMobileNumber } from "../utils/mobileNumber";
 import { calculateDeposit } from "../services/booking/booking.deposit";
@@ -736,6 +738,11 @@ export function formatBooking(booking: BookingDocument, tour?: { inclusions?: st
     whatsappTransactionalConsentAt: booking.whatsappTransactionalConsentAt || null,
     whatsappTransactionalConsentSource: booking.whatsappTransactionalConsentSource || null,
     paymentDetailsWhatsapp: booking.paymentDetailsWhatsapp || null,
+    manualPaymentReceipts: (booking.offlinePaymentHistory || []).filter(item => item.source === "admin_received").map(item => ({
+      id: item.id, amount: item.amount, method: item.method, paidAt: item.paidAt,
+      transactionReference: item.transactionReference, payerName: item.payerName, bankName: item.bankName,
+      notes: item.notes, recordedAt: item.recordedAt,
+    })),
     id: booking._id.toString(),
     invoiceNumber: getBookingInvoiceNumber(booking),
     invoiceIssuedAt: booking.invoiceIssuedAt,
@@ -6112,6 +6119,11 @@ async function updateBookingInternal(
       throw new HttpError(404, "Booking not found");
     }
 
+    if (existingBooking.offlinePaymentHistory?.some(item => item.source === "admin_received") &&
+        (payload.amountPaid || 0) < (existingBooking.amountPaid || 0)) {
+      throw new HttpError(409, "Recorded receipts cannot be reduced through the booking form. Use the existing refund workflow to return money.");
+    }
+
     if (payload.tourScope !== (existingBooking.tourScope || "master")) {
       throw new HttpError(400, "The tour catalogue of an existing booking cannot be changed");
     }
@@ -6121,6 +6133,7 @@ async function updateBookingInternal(
     }
     const snapshotPayload = await createSnapshotPayload(payload, existingBooking, true);
     if (existingBooking.paymentMode === "offline" && existingBooking.paymentStatus !== "paid" && (payload.amountPaid || 0) > 0 &&
+        !existingBooking.offlinePaymentHistory?.some(item => item.source === "admin_received") &&
         !["cash", "cheque"].includes(payload.paymentMethod || "")) {
       throw new HttpError(400, "Choose cash or cheque to record an offline payment");
     }
@@ -6148,7 +6161,10 @@ async function updateBookingInternal(
       await assertNoOpenAirfareCollection(existingBooking);
     }
     updatePayload.airfareExcluded = existingBooking.airfareExcluded ?? updatePayload.airfareExcluded;
-    const isPaid = (updatePayload.amountPaid || 0) > 0;
+    const hasManualReceipts = existingBooking.offlinePaymentHistory?.some(item => item.source === "admin_received");
+    const isPaid = (updatePayload.amountPaid || 0) > 0 && (!hasManualReceipts ||
+      (formatBookingReview({ ...existingBooking.toObject(), ...updatePayload } as BookingDocument)?.termsAccepted === true &&
+       (updatePayload.amountPaid || 0) * 100 >= requiredInitialPayment({ ...existingBooking.toObject(), ...updatePayload })));
     const previousAirFlightCharges = toPaymentAmount(
       existingBooking.airFlightCharges || 0
     );
@@ -6530,6 +6546,22 @@ export async function withBookingCollectionLockById<T>(bookingId: string, action
 
 export async function withBookingCollectionLock(request: Request, action: () => Promise<void>) {
   await withBookingCollectionLockById(String(request.params.id), action);
+}
+
+export async function recordAdminBookingReceipt(request: Request, response: Response): Promise<void> {
+  if (!mongoose.isValidObjectId(request.params.id)) throw new HttpError(400, "Invalid booking ID");
+  const input = parseRequestBody(manualPaymentSchema, request.body);
+  const admin = verifyAuthToken(getBearerToken(request));
+  await withBookingCollectionLock(request, async () => {
+    const result = await recordManualPayment(String(request.params.id), input, admin.userId, {
+      reserveSeats: reserveDepartureSeats, restoreSeats: restoreDepartureSeats, recordCollection: recordAirfareCollection,
+    });
+    if (!result.duplicate && result.booking.paymentStatus === "paid") queueBookingConfirmationNotifications(result.booking);
+    response.status(result.duplicate ? 200 : 201).json({ success: true,
+      message: result.duplicate ? "This payment receipt is already recorded" : "Payment received and recorded successfully",
+      data: { booking: formatBooking(result.booking), receiptId: result.receiptId, duplicate: result.duplicate },
+    });
+  });
 }
 
 export async function updateBookingAirFlightCharges(request: Request, response: Response): Promise<void> {

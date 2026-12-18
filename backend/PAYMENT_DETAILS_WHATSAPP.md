@@ -25,3 +25,11 @@ Run the focused notification tests without contacting live services:
 ```powershell
 node --require ./tests/helpers/production-safety.cjs --import tsx --test tests/payment-details-whatsapp.test.cjs tests/payment-details-notifications.test.cjs
 ```
+
+## Recording funds received outside the provider
+
+The saved booking's Payment Details section includes **Record Received Payment** for UPI / QR, NEFT, IMPS, RTGS, Bank Transfer, Cash and Cheque. The receipt defaults to the selected admin payment method. The admin enters the whole-rupee amount received, payment date/time, reference, payer, bank/app and notes, then explicitly verifies receipt of the funds. Cash references are optional; cheques require the cheque number and verification that the funds have cleared. This does not send payment instructions or create a gateway order.
+
+`POST /api/admin/bookings/:id/receipts` records the receipt through the existing admin-protected receipt resource using an idempotency UUID. Admins can enter and save funds already received while T&C acceptance is pending; recording those funds does not confirm the booking without current T&C acceptance. Provider checkouts, payment links and bank identifiers must be completed/cancelled/reconciled first; provider-tracked transfers cannot be recorded again manually.
+
+The existing offline receipt ledger stores each payment plus its admin ID and recording timestamp. Receipts are immutable through the booking form; use the existing refund workflow for money returned. Receipt numbers and downloads use the existing Payment Receipts screen. Paid amounts/balances and seat confirmation commit transactionally. Partial payments below the booking's saved Advance/Full requirement remain pending; reaching that requirement permits confirmation with current T&C acceptance, subject to seat availability. No pricing or historical provider identifiers are rewritten.

@@ -69,9 +69,10 @@ export async function getBookingReceipts(booking: IBooking & { _id: unknown }): 
       amount: item.amountRupees, paidAt: receiptDate(item.paidAt), method: "Razorpay", currency: item.currency || "INR",
       description: "purposeLabel" in item ? item.purposeLabel : "Booking payment" });
   }
-  for (const item of booking.offlinePaymentHistory || []) payments.push({ id: item.id, transactionId: item.id,
-    amount: item.amount, paidAt: receiptDate(item.paidAt), method: item.method, currency: booking.paymentCurrency || "INR", description: "Offline payment" });
-  for (const item of booking.collectionHistory || []) payments.push({ id: `collection-${item.paymentId}`, transactionId: item.paymentId,
+  for (const item of booking.offlinePaymentHistory || []) payments.push({ id: item.id, transactionId: item.transactionReference || item.id,
+    amount: item.amount, paidAt: receiptDate(item.paidAt), method: item.method, currency: booking.paymentCurrency || "INR", description: item.source === "admin_received" ? "Admin verified payment" : "Offline payment" });
+  const offlineIds = new Set((booking.offlinePaymentHistory || []).map(item => item.id));
+  for (const item of (booking.collectionHistory || []).filter(item => !offlineIds.has(item.paymentId))) payments.push({ id: `collection-${item.paymentId}`, transactionId: item.paymentId,
     amount: item.amount, paidAt: receiptDate(item.paidAt), method: booking.paymentMethod || "Recorded payment", currency: booking.paymentCurrency || "INR", description: "Booking payment" });
   return buildBookingReceipts(booking, payments);
 }
