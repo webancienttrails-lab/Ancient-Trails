@@ -2020,23 +2020,23 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
       });
 
       if (bankTransfer) {
-        const response = await createInitialBankTransfer(createBookingPayload({
+        const response = await createInitialBankTransfer({ termsAccepted: hasAcceptedBookingTerms, ...createBookingPayload({
           accommodationOption: selectedAccommodationOption, departure: selectedDeparture,
           forms: completeTravellerDetailForms, paymentOption, tour: detail.tour, travellerCounts,
-        }));
+        }) });
         setCheckoutStatus("idle");
         router.push("/bank-transfer/" + response.data.booking.id);
         return;
       }
       if (offline) {
-        const response = await createOfflineBooking(createBookingPayload({
+        const response = await createOfflineBooking({ termsAccepted: hasAcceptedBookingTerms, ...createBookingPayload({
           accommodationOption: selectedAccommodationOption,
           departure: selectedDeparture,
           forms: completeTravellerDetailForms,
           paymentOption,
           tour: detail.tour,
           travellerCounts,
-        }));
+        }) });
         setOfflineRequestKey(bookingCompletionKey);
         setPaymentFeedback("Booking " + (response.data.booking.bookingReference || response.data.booking.id) + ": " + response.message);
         setCheckoutStatus("idle");
@@ -2052,6 +2052,7 @@ export function SingleTourPage({ tourId, initialData }: { tourId: string; initia
         tour: detail.tour,
         travellerCounts,
       });
+      paymentPayload.termsAccepted = hasAcceptedBookingTerms;
       const serializedPayload = JSON.stringify(paymentPayload);
       if (paymentRequestRef.current?.payload !== serializedPayload) {
         paymentRequestRef.current = { payload: serializedPayload, key: crypto.randomUUID() };

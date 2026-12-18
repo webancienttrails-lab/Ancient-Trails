@@ -59,6 +59,7 @@ export type BookingKycDocument = {
 };
 
 export type BookingPayload = {
+  termsAccepted?: boolean;
   emergencyContactName?: string;
   emergencyContactMobileNumber?: string;
   tourId: string;
