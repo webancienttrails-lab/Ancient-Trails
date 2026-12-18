@@ -145,6 +145,8 @@ export type BookingHotelDetail = { destination: string; hotel: string; category:
 export type BookingFlightDetail = { transportType?: "flight" | "train"; from: string; to: string; airline: string; seats: number; dateTime: string };
 
 export type AdminBooking = {
+  manualPaymentReceipts?: Array<{ id: string; amount: number; method: string; paidAt: string | null;
+    transactionReference?: string; payerName?: string; bankName?: string; notes?: string; recordedAt?: string }>;
   whatsappTransactionalConsent?: boolean;
   whatsappTransactionalConsentAt?: string | null;
   whatsappTransactionalConsentSource?: string | null;
@@ -301,6 +303,18 @@ export type AdminBookingReceipt = {
 
 export function listAdminBookingReceipts(id: string) {
   return apiRequest<{ receipts: AdminBookingReceipt[] }>(`/api/admin/bookings/${encodeURIComponent(id)}/receipts`, { headers: getAdminHeaders() });
+}
+
+export type ReceivedPaymentPayload = {
+  requestKey: string; method: "upi" | "neft" | "imps" | "rtgs" | "bank_transfer" | "cash" | "cheque";
+  amount: number; paidAt: string; transactionReference: string;
+  payerName: string; bankName: string; notes: string; verified: true;
+};
+
+export function recordAdminReceivedPayment(id: string, payload: ReceivedPaymentPayload) {
+  return apiRequest<{ booking: AdminBooking; receiptId: string; duplicate: boolean }>(`/api/admin/bookings/${encodeURIComponent(id)}/receipts`, {
+    method: "POST", headers: getAdminHeaders(), body: JSON.stringify(payload),
+  });
 }
 
 export async function shareAdminBookingReceipt(id: string, receiptId: string, pdf: Blob) {

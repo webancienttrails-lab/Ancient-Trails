@@ -2,6 +2,7 @@
 
 import { formatBookingPaymentMethod } from "@/lib/bookings";
 import { BookingBankTransferHistory } from "@/components/booking-bank-transfer-history";
+import { BookingReceivedPayment } from "@/components/booking-received-payment";
 import { AirfareDisclosure } from "@/components/airfare-disclosure";
 import { isAirfareExcluded } from "@/lib/airfare";
 import type { FormEvent, ReactNode } from "react";
@@ -3677,7 +3678,7 @@ function BookingInnerPageContent() {
                 </div>
               ) : null}
               {selectedBooking && !selectedBooking.archivedAt && !["cancelled", "expired"].includes(selectedBooking.bookingStatus || "") ? <BookingReviewLink key={`${selectedBooking.id}:${selectedBooking.updatedAt}`} booking={selectedBooking} /> : null}
-              {paymentAwaitingTerms ? <p className="text-sm text-foreground/65 sm:col-span-2">Send the review link first. Payment controls become available after the customer accepts the Terms & Conditions and submits or pays.</p> : null}
+              {paymentAwaitingTerms ? <p className="text-sm text-foreground/65 sm:col-span-2">You can record funds already received below. Sending payment instructions and confirming the booking require customer acceptance of the current Terms &amp; Conditions.</p> : null}
               <label className="flex items-start gap-3 text-sm text-foreground/75 sm:col-span-2">
                 <input type="checkbox" checked={bookingForm.whatsappTransactionalConsent === true} disabled={isSaving}
                   onChange={event => updateBookingForm("whatsappTransactionalConsent", event.target.checked)}
@@ -3690,11 +3691,18 @@ function BookingInnerPageContent() {
                 {selectedBooking.paymentDetailsWhatsapp.sentAt ? ` ${new Date(selectedBooking.paymentDetailsWhatsapp.sentAt).toLocaleString("en-IN")}.` : ""}
                 {selectedBooking.paymentDetailsWhatsapp.error ? ` ${selectedBooking.paymentDetailsWhatsapp.error}` : ""}
               </p> : null}
-              <fieldset disabled={paymentAwaitingTerms} className="contents">
               <FormSectionTitle>
                 Payment Details
               </FormSectionTitle>
 
+              {selectedBooking ? <BookingReceivedPayment key={`${selectedBooking.id}:${bookingForm.paymentMethod}`} booking={selectedBooking} paymentMethod={bookingForm.paymentMethod} onSaved={updated => {
+                setSelectedBooking(updated);
+                setBookingForm(current => ({ ...current, paymentMethod: bookingToForm(updated).paymentMethod,
+                  paymentMode: updated.paymentMode, amountPaid: String(updated.amountPaid || 0) }));
+                setCheckoutPaymentOption(null);
+              }} /> : null}
+
+              <fieldset disabled={paymentAwaitingTerms} className="contents">
               {selectedBooking ? (
                 <BookingBankTransferHistory
                   key={selectedBooking.id}
@@ -3836,7 +3844,8 @@ function BookingInnerPageContent() {
                 <input
                   min={0}
                   type="number"
-                  readOnly={isReadOnly || providerPayment || newExternalPayment || ["bank_transfer", "razorpay"].includes(bookingForm.paymentMethod)}
+                  readOnly={isReadOnly || providerPayment || newExternalPayment || ["bank_transfer", "razorpay"].includes(bookingForm.paymentMethod) ||
+                    Boolean(selectedBooking?.manualPaymentReceipts?.length && !["cash", "cheque"].includes(bookingForm.paymentMethod))}
                   value={newExternalPayment ? "0" : bookingForm.amountPaid}
                   onChange={(
                     event
